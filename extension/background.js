@@ -1,4 +1,4 @@
-// Read the Air 后台：判断情绪（后端接了 Claude 就用 Claude，否则用插件自带的本地模型，再不行用词典），保存草稿，转发消息
+// Read the Air background: reads emotions (Claude via the backend if available, otherwise the built-in local model, then the lexicon), stores drafts, relays messages
 import { loadLexicon, lexReading, lexTone } from './lib/lexicon.js';
 import { toEmo } from './lib/emotions.js';
 
@@ -20,12 +20,12 @@ async function api(path, body) {
       body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
     });
     if (res.ok) return await res.json();
-  } catch (e) { /* 后端没开 */ }
+  } catch (e) { /* backend not running */ }
   return null;
 }
 const normalize = async (emotion) => toEmo(emotion, (await loadLexicon()).synonyms);
 
-// ---------- 本地模型（在 offscreen 页面里运行） ----------
+// ---------- Local model (runs in the offscreen page) ----------
 let creating = null;
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) return;
@@ -42,15 +42,15 @@ async function local(kind, text) {
   } catch (e) { console.warn('[local model]', e); }
   return null;
 }
-// 依次尝试：后端的 Claude → 本地模型 → 词典
+// Try in order: Claude via the backend → local model → lexicon
 async function read(kind, path, body, text) {
   const r = await api(path, body);
   if (r && r.engine === 'claude') return r;
   return (await local(kind, text)) || r || { engine: 'offline', ...(kind === 'tone' ? await lexTone(text) : await lexReading(text)) };
 }
 
-// ---------- 对方消息 → 情绪 + 对话态度 + 回复建议 ----------
-// 统一格式：{ engine, message, emotion(9 种之一), guess, also, tags[], suggestions[] }
+// ---------- Their message → emotion + attitude + reply suggestions ----------
+// Common format: { engine, message, emotion (one of 9), guess, also, tags[], suggestions[] }
 async function handleIncoming({ message, context }, tab) {
   await chrome.storage.session.set({ analysis: { pending: true, message } });
   const r = await read('reading', '/analyze', { message, context }, message);
@@ -58,40 +58,40 @@ async function handleIncoming({ message, context }, tab) {
   await chrome.storage.session.set({ analysis: { ...r, message, tabId: tab && tab.id, time: Date.now() } });
 }
 
-// ---------- 我正在写的话 → 读起来像什么 ----------
+// ---------- What I'm typing → how it might read ----------
 let toneSeq = 0;
 async function handleTone({ text, message }, tab) {
   const seq = ++toneSeq;
   if (!text) return chrome.storage.session.set({ tone: null });
   const r = await read('tone', '/tone', { text, message }, text);
   r.emotion = await normalize(r.emotion);
-  if (seq !== toneSeq) return; // 已经有更新的输入
+  if (seq !== toneSeq) return; // newer input already arrived
   await chrome.storage.session.set({ tone: { ...r, text } });
   const warn = !!r.note && !/natural|自然/i.test(r.note);
   if (tab) chrome.tabs.sendMessage(tab.id, { type: 'toneResult', warn }).catch(() => {});
 }
 
-// ---------- 草稿 ----------
+// ---------- Drafts ----------
 async function saveDraft({ text, how, anchor }, tab) {
   const { drafts = [] } = await chrome.storage.local.get('drafts');
   const now = Date.now();
-  // 去重：同一页面 3 分钟内，如果这句是已存草稿的开头部分（删到一半又存一次），就跳过
+  // De-dupe: on the same page within 3 minutes, skip it if it is the start of a saved draft (saved again halfway through deleting)
   if (drafts.some(d => d.url === tab.url && now - d.time < 180000 && d.text.startsWith(text))) return;
   const { face } = await chrome.storage.session.get('face');
   drafts.push({
     id: crypto.randomUUID(), text, how, time: now,
     url: tab.url, host: new URL(tab.url).host, title: tab.title, anchor: anchor || '',
-    emo: await normalize(((await local('tone', text)) || (await lexTone(text))).emotion),   // 这句话读起来的情绪（决定颜色）
-    face: face && now - face.t < 4000 ? face : null,        // 删除这句话时你的表情
-    status: 'open',                                         // open → kept（变成石子）；烧掉的直接删除
+    emo: await normalize(((await local('tone', text)) || (await lexTone(text))).emotion),   // how this sentence reads (sets its colour)
+    face: face && now - face.t < 4000 ? face : null,        // your facial expression when you deleted it
+    status: 'open',                                         // open → kept (becomes a pebble); burned drafts are deleted
   });
   await chrome.storage.local.set({ drafts });
 }
 
-// 发出去的话：如果几分钟内存过一条和它几乎一样的草稿（只是改了改措辞），那条草稿其实已经说出口了，删掉
+// Sent message: if a nearly identical draft (just reworded) was saved a few minutes ago, it was said after all, so remove it
 const words = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
 function similar(a, b) {
-  if (/[\u4e00-\u9fff]/.test(a + b)) {                       // 中文按字比
+  if (/[\u4e00-\u9fff]/.test(a + b)) {                       // compare Chinese character by character
     const A = new Set(a.replace(/\s/g, '')), B = new Set(b.replace(/\s/g, ''));
     return [...A].filter(x => B.has(x)).length / Math.max(A.size, 1);
   }
@@ -107,7 +107,7 @@ async function dropSent({ text }, tab) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg.target === 'offscreen') return;     // 发给本地模型的，不是给后台的
+  if (msg.target === 'offscreen') return;     // meant for the local model, not for the background
   const tab = sender.tab;
   switch (msg.type) {
     case 'incoming': handleIncoming(msg, tab); break;
@@ -117,16 +117,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     case 'openPanel': if (tab) chrome.sidePanel.open({ tabId: tab.id }).catch(() => {}); break;
     case 'reflect':
       api('/reflect', { drafts: msg.drafts }).then(reply);
-      return true; // 异步回复
-    case 'toTab': // 侧边栏 → 当前网页（替换建议 / 定位草稿）
+      return true; // async reply
+    case 'toTab': // Side panel → current page (insert a suggestion / locate a draft)
       chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => {
         if (t) chrome.tabs.sendMessage(t.id, msg.payload).catch(async () => {
-          // 插件重新加载后，已经打开的网页里没有内容脚本：补上再发一次
+          // After the extension reloads, open pages have no content script: inject it and send again
           try {
             await chrome.scripting.insertCSS({ target: { tabId: t.id }, files: ['content.css'] });
             await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content.js'] });
             await chrome.tabs.sendMessage(t.id, msg.payload);
-          } catch (e) { /* chrome:// 等页面不能注入 */ }
+          } catch (e) { /* pages like chrome:// can't be injected */ }
         });
       });
       break;

@@ -1,4 +1,4 @@
-// 离线兜底：后端连不上时，在插件里用词典推测情绪（含简单否定处理）
+// Offline fallback: guess the emotion with the lexicon inside the extension (with simple negation handling)
 let LEX = null;
 export async function loadLexicon() {
   if (!LEX) LEX = await (await fetch(chrome.runtime.getURL('lib/lexicon.json'))).json();
@@ -33,8 +33,8 @@ export async function lexAnalyze(text) {
   return emotions.length ? emotions : [{ name: '平静', emoji: '😐', score: 0.5 }];
 }
 
-// 把词典结果换成插件统一的格式：
-// { emotion: 9 种之一, guess: 推测的词, also: 另一种可能, tags: 对话态度, suggestions: [回复…] }
+// Convert the lexicon result to the extension's common format:
+// { emotion: one of 9, guess: guessed word, also: another possibility, tags: attitudes, suggestions: [replies…] }
 export async function lexReading(text) {
   const lex = await loadLexicon();
   const found = await lexAnalyze(text);
@@ -49,7 +49,7 @@ export async function lexReading(text) {
   };
 }
 
-// 你正在写的话：读起来像哪种情绪，要不要提醒
+// What you're typing: which emotion it reads as, and whether to add a note
 export async function lexTone(text) {
   const lex = await loadLexicon();
   const top = (await lexAnalyze(text))[0].name;

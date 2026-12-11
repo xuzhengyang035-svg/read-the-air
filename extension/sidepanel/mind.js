@@ -1,5 +1,5 @@
-// 思绪页：没处理的草稿是一团乱飘的字；光标停下来，那句话才会成形。
-// 成形后选择：留下（变成一颗有重量的石子，Matter.js 物理）/ 烧掉（变成余烬消失）/ 读给自己听
+// Unsent page: unhandled drafts are a cloud of drifting letters; a sentence only takes shape when the cursor rests on it.
+// Once formed you choose: keep (becomes a weighted pebble, Matter.js physics) / burn (turns to embers) / read it to yourself
 import { EMO, en } from '../lib/emotions.js';
 
 const QUESTIONS = [
@@ -24,7 +24,7 @@ export function initMind() {
   const mouse = { x: -999, y: -999, px: -999, py: -999, speed: 0, in: false };
   let focusId = null, dwell = 0, activeId = null;
 
-  // ---------- 物理（石子） ----------
+  // ---------- Physics (pebbles) ----------
   const { Engine, Bodies, Body, Composite, Query, Constraint } = Matter;
   const engine = Engine.create({ gravity: { y: 1.1 } });
   const floor = Bodies.rectangle(0, 0, 4000, 60, { isStatic: true, friction: 1 });
@@ -32,7 +32,7 @@ export function initMind() {
   const wallR = Bodies.rectangle(0, 0, 60, 4000, { isStatic: true });
   Composite.add(engine.world, [floor, wallL, wallR]);
   const pebbles = new Map();         // draftId → body
-  const keepAt = new Map();          // draftId → 石子出现的位置（刚收拢的地方）
+  const keepAt = new Map();          // draftId → where the pebble appears (where the letters gathered)
   let grab = null;
 
   function resize() {
@@ -44,7 +44,7 @@ export function initMind() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     placeStatics();
   }
-  function placeStatics() {                 // 地面和两侧的墙跟着面板大小走
+  function placeStatics() {                 // floor and side walls follow the panel size
     Body.setPosition(floor, { x: W / 2, y: H - 34 + 30 });
     Body.setPosition(wallL, { x: -30, y: H / 2 });
     Body.setPosition(wallR, { x: W + 30, y: H / 2 });
@@ -85,8 +85,8 @@ export function initMind() {
     ctx.restore(); ctx.restore();
   }
 
-  // ---------- 和草稿同步 ----------
-  // 每个字记下它在原句里的位置（空格和标点不飘，但排版时要算进去）
+  // ---------- Sync with drafts ----------
+  // each letter remembers its position in the sentence (spaces and punctuation don't drift but count for layout)
   function addChars(d) {
     const f = field();
     [...d.text].forEach((ch, i) => {
@@ -113,7 +113,7 @@ export function initMind() {
     firstSync = false;
   }
 
-  // ---------- 交互 ----------
+  // ---------- Interaction ----------
   root.addEventListener('mousemove', (ev) => { const r = root.getBoundingClientRect(); mouse.x = ev.clientX - r.left; mouse.y = ev.clientY - r.top; mouse.in = true; });
   root.addEventListener('mouseleave', () => { mouse.in = false; mouse.x = mouse.y = -999; });
   root.addEventListener('mousedown', (ev) => {
@@ -125,7 +125,7 @@ export function initMind() {
   });
   window.addEventListener('mouseup', () => { if (grab) { Composite.remove(engine.world, grab); grab = null; } });
 
-  // 成形：按真实字宽排版。英文按单词换行、保留空格；中文字之间留一点空隙
+  // Forming: lay out with real glyph widths. English wraps by word and keeps spaces; Chinese gets a small gap between characters
   function formGroup(id) {
     activeId = id; groups.get(id).state = 'forming';
     const text = groups.get(id).d.text, maxW = W - 48, CJK = /[　-鿿＀-￯]/;
@@ -166,7 +166,7 @@ export function initMind() {
     const g = groups.get(id), mine = chars.filter(c => c.id === id && !c.dead);
     if (b.dataset.act === 'speak') {
       const u = new SpeechSynthesisUtterance(g.d.text); u.lang = /[\u4e00-\u9fff]/.test(g.d.text) ? 'zh-CN' : 'en-US'; u.rate = .85;
-      // 字母跟着声音亮：浏览器报告读到哪个词就亮到哪；没有报告时按正常语速估算（约 66 ms 一个字）
+      // Letters light up with the voice: up to the word the browser reports; without reports, estimate at normal pace (~66 ms per character)
       const order = [...mine].sort((a, b) => (a.i ?? 0) - (b.i ?? 0));
       let timers = [], started = false, byWord = false;
       const go = () => {
@@ -178,11 +178,11 @@ export function initMind() {
       u.onboundary = (e) => { byWord = true; timers.forEach(clearTimeout); const end = e.charIndex + (e.charLength || 1); order.forEach(c => { if ((c.i ?? 0) < end && !c.lit) { c.flash = 1; c.lit = true; } }); };
       u.onend = () => order.forEach(c => { c.lit = false; });
       speechSynthesis.cancel(); speechSynthesis.speak(u);
-      setTimeout(go, 250);            // 有的环境不触发 onstart
+      setTimeout(go, 250);            // some environments don't fire onstart
       return;
     }
     card.classList.remove('on'); g.state = 'leaving'; activeId = null;
-    if (b.dataset.act === 'burn') {        // 烧掉：字变成余烬往上飘；草稿从本机删除，只记一次「已放下」
+    if (b.dataset.act === 'burn') {        // Burn: letters become embers drifting up; the draft is deleted locally and only a "let go" count is kept
       mine.forEach((c, i) => setTimeout(() => {
         c.dead = true;
         for (let k = 0; k < 6; k++) embers.push({ x: c.x + rnd(-6, 6), y: c.y + rnd(-6, 6), vx: rnd(-.4, .4), vy: rnd(-1.4, -.4), life: 1, ch: k === 0 ? c.ch : null });
@@ -192,7 +192,7 @@ export function initMind() {
         groups.delete(id);
         await chrome.storage.local.set({ drafts: drafts.filter(x => x.id !== id), burned: burned + 1 });
       }, mine.length * 70 + 400);
-    } else {                               // 留下：字收拢成一颗石子，落下去
+    } else {                               // Keep: letters gather into a pebble that falls
       mine.forEach(c => { c.tx = W / 2; c.ty = H * .46; });
       setTimeout(async () => {
         mine.forEach(c => c.dead = true);
@@ -204,7 +204,7 @@ export function initMind() {
     }
   });
 
-  // 清空：点一次变成「再点一次」，3 秒内再点才清空
+  // Clear: the first click turns into "click again"; it only clears if clicked again within 3 s
   const clearBtn = document.getElementById('clearAll');
   clearBtn.onclick = async () => {
     if (!clearBtn.classList.contains('armed')) {
@@ -216,7 +216,7 @@ export function initMind() {
     await chrome.storage.local.set({ drafts: [], burned: 0 });
   };
 
-  // ---------- 每一帧 ----------
+  // ---------- Every frame ----------
   function tick() {
     if (!running) return;
     if (grab) grab.pointA = { x: mouse.x, y: mouse.y };
@@ -226,7 +226,7 @@ export function initMind() {
     const sp = mouse.px > -900 ? Math.hypot(mouse.x - mouse.px, mouse.y - mouse.py) : 0;
     mouse.speed = mouse.speed * .8 + sp * .2; mouse.px = mouse.x; mouse.py = mouse.y;
 
-    // 光标在注意哪一句（已经在注意的那句优先，不被挤在一起的别的字抢走）
+    // which sentence the cursor is attending to (the current one wins over nearby crowded letters)
     if (!activeId && mouse.in && !grab) {
       const near = (c, r) => !c.dead && groups.get(c.id)?.state === 'drift' && (c.x - mouse.x) ** 2 + (c.y - mouse.y) ** 2 < r * r;
       let id = focusId && chars.some(c => c.id === focusId && near(c, 48)) ? focusId : null;
@@ -235,7 +235,7 @@ export function initMind() {
       else dwell = Math.max(0, dwell - 2 / 60);
       if (dwell > 1.1) { formGroup(focusId); dwell = 0; }
     }
-    if (activeId && groups.get(activeId)?.state === 'forming' && mouse.speed > 16) scatter(activeId);   // 动得太快，思绪又乱了
+    if (activeId && groups.get(activeId)?.state === 'forming' && mouse.speed > 16) scatter(activeId);   // moving too fast scatters the thoughts again
 
     for (const c of chars) {
       if (c.dead) continue;
@@ -244,8 +244,8 @@ export function initMind() {
         c.ax += Math.sin(t * .0003 + c.ph) * .35; c.ay += Math.cos(t * .00027 + c.ph * 1.3) * .35;
         c.ax = Math.max(f.x0, Math.min(f.x1, c.ax)); c.ay = Math.max(f.y0, Math.min(f.y1, c.ay));
         c.vx += (c.ax - c.x) * .004 + Math.sin(t * .002 + c.ph) * .03; c.vy += (c.ay - c.y) * .004 + Math.cos(t * .0017 + c.ph) * .03;
-        if (c.id === focusId && dwell > 0 && !activeId) { c.vx += (mouse.x - c.x) * .0015; c.vy += (mouse.y - c.y) * .0015; }   // 被注意到的字，慢慢靠过来
-        if (activeId) {                                  // 给成形的那句话和问题让出位置
+        if (c.id === focusId && dwell > 0 && !activeId) { c.vx += (mouse.x - c.x) * .0015; c.vy += (mouse.y - c.y) * .0015; }   // letters being attended to drift closer
+        if (activeId) {                                  // make room for the formed sentence and the question
           const lo = H * .36, hi = H * .8, mid = (lo + hi) / 2;
           if (c.y > lo && c.y < hi) { c.vy += c.y < mid ? -.6 : .6; c.ay = c.y < mid ? Math.min(c.ay, lo - 20) : Math.max(c.ay, hi + 10); }
         }
@@ -289,7 +289,7 @@ export function initMind() {
       tip.style.left = Math.max(8, Math.min(hover.position.x - 40, W - 240)) + 'px'; tip.style.top = (hover.position.y - 56) + 'px'; tip.style.opacity = 1;
     } else tip.style.opacity = 0;
 
-    if (mouse.in) {                                     // 光标：一个小点 + 停留进度圈
+    if (mouse.in) {                                     // cursor: a small dot + a dwell-progress ring
       ctx.globalAlpha = 1; ctx.fillStyle = '#e9e3d7';
       ctx.beginPath(); ctx.arc(mouse.x, mouse.y, 2.5, 0, 6.28); ctx.fill();
       if (dwell > 0 && !activeId) {
@@ -301,13 +301,13 @@ export function initMind() {
     requestAnimationFrame(tick);
   }
 
-  // 截图 / 拍摄用：让某一句草稿直接成形，例如 PRMind.form(drafts[0].id)
+  // For screenshots / filming: form a draft right away, e.g. PRMind.form(drafts[0].id)
   self.PRMind = {
     form: (id) => { const g = groups.get(id); if (g && g.state === 'drift') formGroup(id); },
-    settle: (id) => chars.filter(c => c.id === id && c.tx !== null).forEach(c => { c.x = c.tx; c.y = c.ty; c.vx = c.vy = 0; }),   // 直接摆到位
-    step: (n = 240) => { for (let i = 0; i < n; i++) Engine.update(engine, 1000 / 60); },                                   // 让石子落地
+    settle: (id) => chars.filter(c => c.id === id && c.tx !== null).forEach(c => { c.x = c.tx; c.y = c.ty; c.vx = c.vy = 0; }),   // place directly
+    step: (n = 240) => { for (let i = 0; i < n; i++) Engine.update(engine, 1000 / 60); },                                   // let the pebbles land
     ids: () => [...groups.keys()],
-    at: (id) => { const ch = chars.find(x => x.id === id && !x.dead); return ch ? { x: ch.x, y: ch.y } : null; },   // 某句草稿的第一个字现在在哪
+    at: (id) => { const ch = chars.find(x => x.id === id && !x.dead); return ch ? { x: ch.x, y: ch.y } : null; },   // where a draft's first letter is now
     formed: (id) => groups.get(id)?.state === 'formed',
   };
 

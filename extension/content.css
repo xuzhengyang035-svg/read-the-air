@@ -19,7 +19,7 @@
 .unsent-badge.open span { display: inline; }
 .unsent-flash { outline: 2px solid #e8590c !important; outline-offset: 2px; transition: outline .3s; }
 
-/* 通话提示条 */
+/* Call hint strip */
 .pr-strip {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483647;
   display: flex; align-items: center; gap: 12px; max-width: min(460px, 92vw);

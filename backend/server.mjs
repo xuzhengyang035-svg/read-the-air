@@ -1,12 +1,12 @@
-// Read the Air 后端：情绪推测 / 回复建议 / 草稿回看
+// Read the Air backend: emotion reading / reply suggestions / draft reflections
 //
-// 引擎自动选择：
-//   claude  —— 有 Anthropic 凭据（ANTHROPIC_API_KEY 等）时使用，能结合上下文读出反问、"随便"、"没事"背后的情绪
-//   lexicon —— 没有凭据或调用失败时，用中文情绪词典兜底（与插件共用 extension/lib/lexicon.json）
+// The engine is picked automatically:
+//   claude  — used when Anthropic credentials (ANTHROPIC_API_KEY etc.) are available; reads the feeling behind rhetorical questions, "whatever", "I'm fine" using context
+//   lexicon — fallback when there are no credentials or a call fails: the Chinese emotion lexicon (shared with the extension, extension/lib/lexicon.json)
 //
-//   whisper —— 通话模式里，把对方的声音转成文字（本机运行，不上传；PR_STT=off 可以关闭）
+//   whisper — in call mode, turns the other person's voice into text (runs locally, nothing is uploaded; PR_STT=off disables it)
 //
-// 运行：cd backend && npm install && npm start      （http://localhost:8765）
+// Run: cd backend && npm install && npm start      (http://localhost:8765)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,7 @@ const MODEL = process.env.PR_MODEL || 'claude-opus-5-5';
 const PORT = 8765;
 const STT = process.env.PR_STT !== 'off';
 
-// ------------------------------------------------------------ 词典
+// ------------------------------------------------------------ Lexicon
 function lexAnalyze(text) {
   const scores = {}, flipped = {};
   for (const [name, { words }] of Object.entries(LEX.emotions)) {
@@ -45,7 +45,7 @@ function lexAnalyze(text) {
 }
 const lexMap = (name) => LEX.map[name] || LEX.map['平静'];
 
-// 词典结果 → 插件统一格式（和 extension/lib/lexicon.js 的 lexReading 一致）
+// Lexicon result → the extension's common format (same as lexReading in extension/lib/lexicon.js)
 function lexReading(text) {
   const found = lexAnalyze(text), top = found[0].name;
   return {
@@ -65,7 +65,7 @@ function lexTone(text) {
 // ------------------------------------------------------------ Claude
 const home = process.env.HOME || process.env.USERPROFILE || '';
 const hasCredentials = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE ||
-  fs.existsSync(path.join(home, '.config', 'anthropic')); // `ant auth login` 保存的登录信息
+  fs.existsSync(path.join(home, '.config', 'anthropic')); // Credentials saved by `ant auth login`
 let claude = hasCredentials ? new Anthropic() : null;
 
 const EMOTION_ENUM = ['平静', '开心', '伤心', '生气', '焦虑', '惊讶', '厌恶', '疑问', '关心'];
@@ -96,7 +96,7 @@ const SCHEMAS = {
   },
 };
 
-// 界面是英文：guess / also / tags / note / reflect 用英文输出；回复建议用 B 的语言（中文聊天就给中文回复）
+// The UI is in English: guess / also / tags / note / reflect are written in English; reply suggestions use B's language (Chinese chat → Chinese replies)
 const SYSTEM = `You are the emotion-reading module of a chat extension called "Read the Air". User A is chatting with a friend, B.
 Your job is to help A understand the other person and themselves, not to speak for A. Judge from the full context: rhetorical questions, sarcasm, and calm-sounding words like "whatever" or "it's fine" (随便、没事) often hide a real feeling.
 You are only guessing, so leave room for doubt. Use the emotion enum exactly as given (the enum values are Chinese keys: 平静 calm, 开心 happy, 伤心 sad, 生气 angry, 焦虑 anxious, 惊讶 surprised, 厌恶 disgusted, 疑问 puzzled, 关心 caring).
@@ -138,7 +138,7 @@ async function run(task, payload, fallback) {
       if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.APIConnectionError || e instanceof Anthropic.InternalServerError) {
         console.warn('Claude is temporarily unavailable, using the lexicon for this request:', e.message);
       } else {
-        console.warn('Claude is unavailable, falling back to the lexicon from now on:', e.message); // 例如没有凭据
+        console.warn('Claude is unavailable, falling back to the lexicon from now on:', e.message); // e.g. no credentials
         claude = null;
       }
     }
@@ -146,7 +146,7 @@ async function run(task, payload, fallback) {
   return { engine: 'lexicon', ...fallback() };
 }
 
-// ------------------------------------------------------------ 路由
+// ------------------------------------------------------------ Routes
 const routes = {
   '/analyze': ({ message = '', context = '' }) => run('analyze',
     { B的消息: message, 页面上的聊天上下文_可能有噪声: context.slice(-1500) },
@@ -170,7 +170,7 @@ http.createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (req.method === 'OPTIONS') return res.end();
   if (req.url === '/health') return res.end(JSON.stringify({ ok: true, engine: claude ? 'claude' : 'lexicon', model: MODEL, stt: STT ? (whisperReady() ? 'ready' : 'loading') : 'off' }));
-  // 通话模式：对方的一段声音（16 kHz Float32 PCM）→ 文字
+  // Call mode: a chunk of the other person's voice (16 kHz Float32 PCM) → text
   if (req.url.startsWith('/transcribe') && req.method === 'POST') {
     const chunks = [];
     for await (const c of req) chunks.push(c);

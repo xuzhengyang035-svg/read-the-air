@@ -1,6 +1,6 @@
-// 本地情绪模型（offscreen 页面）：后台发来一句话，这里返回情绪、态度和回复建议
-// 模型：multilingual-e5-small（中英文都能读）。models/Xenova/multilingual-e5-small 里有就用本地的，
-// 没有（比如从 GitHub 下载的仓库不带这个 118MB 的文件）就从 Hugging Face 下载一次，之后浏览器会缓存
+// Local emotion model (offscreen page): the background sends a sentence, this returns emotion, attitude and reply suggestions
+// Model: multilingual-e5-small (reads Chinese and English). Uses the local copy in models/Xenova/multilingual-e5-small if present;
+// otherwise (the GitHub repo doesn't include the 118 MB file) downloads it once from Hugging Face and the browser caches it
 import { pipeline, env } from './vendor/transformers.js';
 import { loadRefs, rank } from './lib/knn.js';
 import { toReading, toTone } from './lib/reading.js';
@@ -10,7 +10,7 @@ const url = (p) => chrome.runtime.getURL(p);
 
 env.localModelPath = url('models/');
 env.backends.onnx.wasm.wasmPaths = url('vendor/ort/');
-env.backends.onnx.wasm.numThreads = 1;      // 扩展页面没有跨源隔离，不能多线程
+env.backends.onnx.wasm.numThreads = 1;      // extension pages aren't cross-origin isolated, so no multithreading
 
 const ready = (async () => {
   let local = true;

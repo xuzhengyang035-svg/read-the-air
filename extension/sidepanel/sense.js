@@ -1,5 +1,5 @@
-// 感知页：摄像头 → vladmandic/human 识别表情 → 混合表情的光团 + 页面配色 + 60 秒情绪轨迹
-// 可以随时关闭摄像头；关闭后不再分析，也不再给草稿记录表情。
+// Sense page: camera → vladmandic/human facial expression → blended-emotion orb + page colours + 60-second emotion trail
+// The camera can be turned off at any time; then nothing is analysed and drafts no longer record your expression.
 import { EMO, faceSVG, glowStyle, blendParams, mixColor, applyTheme, en } from '../lib/emotions.js';
 
 const FACE_MAP = { neutral: '平静', happy: '开心', sad: '伤心', angry: '生气', surprise: '惊讶', disgust: '厌恶', fear: '焦虑' };
@@ -14,7 +14,7 @@ export function initSense({ toTab, onThemeChange }) {
   const history = [], markers = [], seenDrafts = new Set();
   let lastPush = 0, active = false;
 
-  // ---------- 画面 ----------
+  // ---------- Rendering ----------
   function render() {
     const r = ranked(weights);
     const glow = $('#liveGlow'), face = $('#liveFace');
@@ -61,7 +61,7 @@ export function initSense({ toTab, onThemeChange }) {
     if (live || active) requestAnimationFrame(frame);
   }
 
-  // ---------- 60 秒轨迹 ----------
+  // ---------- 60-second trail ----------
   function drawRibbon() {
     const rb = $('#ribbon'), rc = rb.getContext('2d'), bw = rb.width / 240;
     rc.clearRect(0, 0, rb.width, rb.height);
@@ -79,15 +79,15 @@ export function initSense({ toTab, onThemeChange }) {
     if (history.length > 240) { history.shift(); markers.forEach(m => m.i--); }
     while (markers.length && markers[0].i < 0) markers.shift();
     drawRibbon();
-    // 把当前表情交给后台：保存草稿时会一起记下
+    // pass the current expression to the background; it is stored with drafts
     if (r && Date.now() - lastPush > 1000) { lastPush = Date.now(); chrome.storage.session.set({ face: { label: r[0], score: +r[1].toFixed(2), t: Date.now() } }); }
   }
 
-  // ---------- 摄像头开 / 关 ----------
+  // ---------- Camera on / off ----------
   async function getStream(constraints) {
     try { return await navigator.mediaDevices.getUserMedia(constraints); }
     catch (e) {
-      // 侧边栏里不能弹出权限框：打开授权页，授权一次后这里就能用了
+      // the side panel can't show a permission prompt: open the permission page once, then it works here
       if (e.name === 'NotAllowedError') chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel/permission.html') });
       throw e;
     }
@@ -145,7 +145,7 @@ export function initSense({ toTab, onThemeChange }) {
   }
   btn.onclick = () => (live ? closeCamera() : openCamera());
 
-  // ---------- 语音输入（Web Speech API → 文字 → 语气） ----------
+  // ---------- Voice input (Web Speech API → text → tone) ----------
   const SR = self.SpeechRecognition || self.webkitSpeechRecognition;
   let rec = null, spoken = '';
   $('#micBtn').onclick = async () => {
@@ -168,7 +168,7 @@ export function initSense({ toTab, onThemeChange }) {
   render();
   drawRibbon();
 
-  // 拍摄 / 演示用：不开摄像头，直接喂识别结果（表情权重 + 网格点），后面的光团、配色、轨迹、对比都走真实流程
+  // For filming / demos: feed recognition results directly without a camera (expression weights + mesh points); the orb, colours, trail and comparison all run the real pipeline
   self.PRSense = {
     demo() {
       if (live) return;
@@ -181,9 +181,9 @@ export function initSense({ toTab, onThemeChange }) {
 
   return {
     setActive(on) { active = on; if (on) requestAnimationFrame(frame); },
-    camera: { open: () => { if (!live) openCamera(); }, get live() { return live; } },   // 通话页也能打开摄像头
+    camera: { open: () => { if (!live) openCamera(); }, get live() { return live; } },   // the Call page can turn on the camera too
     onTone(t) { tone = t; $('#typing2').textContent = t && t.text ? t.text : 'Nothing typed yet'; },
-    // 摄像头开着时保存了草稿 → 在轨迹上标出那一刻
+    // a draft saved while the camera is on → mark that moment on the trail
     onDrafts(drafts) {
       for (const d of drafts) {
         if (seenDrafts.has(d.id)) continue;

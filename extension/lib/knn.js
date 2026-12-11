@@ -1,6 +1,6 @@
-// 本地情绪模型：multilingual-e5-small 把句子变成向量，再看它最像哪一类参考例句（每类取最像的 3 句求平均）
-// 参考例句来自 CPED、Multi-Emotion 对话数据集和自己补的中英文例句（见 bench/build_refs.mjs、bench/RESULTS.md）
-// 这个文件不依赖 chrome.*，插件的 offscreen 页面和 Node 测试都能用
+// Local emotion model: multilingual-e5-small turns a sentence into a vector, then we see which class of reference sentences it is closest to (average of the 3 closest per class)
+// Reference sentences come from CPED, the Multi-Emotion dialogue dataset and hand-written Chinese and English examples
+// No chrome.* dependency, so it works in the offscreen page and in Node tests
 let refs = null;
 
 export async function loadRefs(base) {
@@ -13,12 +13,12 @@ export async function loadRefs(base) {
   return refs;
 }
 
-// q：归一化后的句子向量；返回 [{ label, score }]，分数从高到低
+// q: normalised sentence vector; returns [{ label, score }], highest score first
 export function rank(q, set) {
   const { meta, data } = refs;
   const { labels, label, offset, count } = meta.sets[set];
   const dim = meta.dim, inv = 1 / meta.scale;
-  const best = labels.map(() => [-1, -1, -1]);              // 每类最像的 3 句
+  const best = labels.map(() => [-1, -1, -1]);              // the 3 closest per class
   for (let i = 0; i < count; i++) {
     let s = 0;
     const o = offset + i * dim;

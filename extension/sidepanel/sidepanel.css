@@ -1,10 +1,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600&family=Noto+Sans+SC:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
 
 :root {
-  --text: "Inter Tight", "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;   /* 正文和标题：无衬线 */
+  --text: "Inter Tight", "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;   /* Body and headings: sans-serif */
   --sans: "Inter Tight", "Noto Sans SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  /* 情绪主题（由 JS 按情绪改写，默认「平静」） */
+  /* Emotion theme (rewritten by JS per emotion, default "calm") */
   --top: #cdd6d2; --topInk: #22262a; --bottom: #e6e2d9; --ink: #22262a; --rule: #5d6b72; --emo: #9fb3bf;
 }
 * { box-sizing: border-box; }
@@ -18,7 +18,7 @@ p { margin: 0; }
 .link { background: none; border: 0; padding: 0; font: inherit; opacity: .8; text-decoration: underline; text-underline-offset: 3px; }
 .link.armed { color: #f2994a; opacity: 1; }
 
-/* 顶部导航：颜色跟着当前页面 */
+/* Top navigation: colour follows the current page */
 .nav { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center; gap: 13px; padding: 14px 20px 10px; color: var(--navInk, #22262a); transition: color .6s; }
 .nav button { background: none; border: 0; padding: 0 0 3px; opacity: .5; border-bottom: 1px solid transparent; letter-spacing: .08em; font-family: var(--text); font-size: 12px; text-transform: uppercase; }
 .nav button.on { opacity: 1; border-bottom-color: currentColor; }
@@ -29,7 +29,7 @@ p { margin: 0; }
 .page { position: absolute; inset: 0; display: none; }
 .page.on { display: flex; }
 
-/* ───────── 推测页 ───────── */
+/* ───────── Read page ───────── */
 #page-read { flex-direction: column; }
 .top { flex: 1.05; padding: 50px 20px 18px; position: relative; background: var(--top); color: var(--topInk); transition: background .8s, color .8s; overflow: hidden; }
 .said { font: 300 17px/1.7 var(--text); max-width: calc(100% - 120px); position: relative; z-index: 1; }
@@ -51,19 +51,19 @@ p { margin: 0; }
 .sugg { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); padding: 10px 0; font: 14px/1.6 var(--text); transition: padding .2s; }
 .sugg:hover { padding-left: 6px; }
 
-/* 情绪光团 */
+/* Emotion orb */
 .orb { position: relative; width: 100%; height: 100%; }
 .orb .glow { position: absolute; inset: 14%; border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; filter: blur(14px); animation: breathe var(--speed, 5s) ease-in-out infinite; }
 .orb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 @keyframes breathe { 50% { transform: scale(1.06) rotate(6deg); border-radius: 54% 46% 48% 52% / 46% 54% 50% 50%; } }
 
-/* ───────── 通话页 ───────── */
+/* ───────── Call page ───────── */
 .call { flex-direction: column; background: var(--bottom); color: var(--ink); }
 .call[data-state="live"] { background: var(--top); }
 .cidle, .cend { flex: 1; padding: 50px 20px 18px; display: flex; flex-direction: column; overflow-y: auto; }
-.cidle > *, .cend > * { flex-shrink: 0; }   /* 内容一长，时间轴不会被压扁 */
+.cidle > *, .cend > * { flex-shrink: 0; }   /* the timeline doesn't get squashed by long content */
 .cidle { align-items: center; justify-content: center; gap: 18px; }
-/* 两条声线：唯一的视觉重点。悬停在开始按钮上时开始波动 */
+/* Two voice lines: the only visual focus. They start moving when hovering the start button */
 .lines { width: 100%; max-width: 320px; height: auto; overflow: visible; }
 .lines .ln { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
 .lines .them { opacity: .28; stroke-dasharray: 4 5; }
@@ -89,7 +89,7 @@ p { margin: 0; }
 .chip:focus-within, .chip:focus-visible, .callBtn:focus-visible, .markBtn:focus-visible { outline: 2px solid #d6452f; outline-offset: 2px; }
 .cidle .privacy { margin-top: 4px; display: flex; align-items: center; gap: 6px; position: relative; cursor: default; }
 .cidle .privacy svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; }
-/* 悬停 / 聚焦时才出现的一句话说明 */
+/* One-line explanation shown only on hover / focus */
 [data-tip] { position: relative; }
 [data-tip]:hover::before, [data-tip]:focus-visible::before, [data-tip]:focus-within::before {
   content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 30;
@@ -145,7 +145,7 @@ p { margin: 0; }
 .cend .item p { margin-top: 3px; font: 300 15px/1.6 var(--text); }
 .cend .sil { display: inline-block; width: 60px; border-bottom: 1.5px dotted currentColor; opacity: .5; }
 .endFoot { margin-top: 14px; font-size: 12.5px; opacity: .65; }
-/* 通话中：点对方之前的某句话回看；划掉的半句悬停看时间和表情 */
+/* During a call: click an earlier line of theirs to review it; hover a crossed-out half-sentence for its time and expression */
 .heard span[data-i] { cursor: pointer; border-radius: 3px; transition: background .2s; }
 .heard span[data-i]:hover { background: color-mix(in srgb, var(--topInk) 10%, transparent); }
 .heard span.sel { opacity: 1 !important; font-size: inherit !important; box-shadow: inset 2px 0 0 #d6452f; padding-left: 6px; }
@@ -156,7 +156,7 @@ p { margin: 0; }
 .markBtn.pulse { animation: ripple2 .5s ease-out; }
 @keyframes ripple2 { 50% { transform: scale(.88); background: color-mix(in srgb, #d6452f 15%, transparent); } }
 .markBtn[data-tip]:hover::before { left: auto; right: 0; transform: none; }
-/* 回看：时间轴和列表联动 */
+/* Recap: timeline and list linked */
 .tl .mk { cursor: pointer; transition: transform .15s; }
 .tl .mk:hover, .tl .mk.on { transform: scaleY(1.25); }
 .tl .mk.on { background: #d6452f; width: 2.5px; }
@@ -168,7 +168,7 @@ p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .cidle.warm .lines .ln, .callBtn.go::after, .markBtn.pulse { animation: none; } }
 .cend .link { margin-top: 10px; align-self: flex-start; }
 
-/* ───────── 思绪页 ───────── */
+/* ───────── Unsent page ───────── */
 .mind { background: #17191e; color: #e9e3d7; cursor: none; }
 .mind canvas { position: absolute; inset: 0; }
 .mind .hint { position: absolute; left: 20px; right: 20px; top: 46px; z-index: 3; pointer-events: none; font: 12px/1.6 var(--text); opacity: .45; transition: opacity .4s; }
@@ -183,7 +183,7 @@ p { margin: 0; }
 .shelf button { pointer-events: auto; cursor: pointer; }
 .tip { position: absolute; z-index: 5; max-width: 230px; background: #e9e3d7; color: #17191e; font: 13px/1.5 var(--text); padding: 6px 10px; border-radius: 8px; pointer-events: none; opacity: 0; transition: opacity .2s; }
 
-/* ───────── 感知页 ───────── */
+/* ───────── Sense page ───────── */
 .sense { flex-direction: column; padding: 50px 20px 18px; background: var(--top); color: var(--topInk); transition: background 1.2s, color 1.2s; overflow-y: auto; }
 .cam { position: relative; width: 100%; aspect-ratio: 4 / 3; flex: none; margin-bottom: 18px; border-radius: 10px; overflow: hidden; background: rgba(0,0,0,.16); }
 .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }

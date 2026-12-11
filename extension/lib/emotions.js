@@ -1,6 +1,6 @@
-// 9 种情绪：颜色主题 + 自己设计的表情参数（两只眼睛 + 一张嘴）
-// eye: slant 倾斜(度，正 = 内眼角向下) / open 睁开(0 线 → 1 圆) / curve 弯曲(负 = 笑眼) / asym 左右不对称
-// mouth: curve 弧度(正 = 上扬) / open 张开 / w 宽度 / tilt 歪斜
+// 9 emotions: colour themes + custom face parameters (two eyes + a mouth)
+// eye: slant (degrees, positive = inner corners down) / open (0 line → 1 circle) / curve (negative = smiling eyes) / asym (left-right asymmetry)
+// mouth: curve (positive = upturned) / open / w (width) / tilt
 export const EMO = {
   平静: { c: '#9fb3bf', top: '#cdd6d2', topInk: '#22262a', bottom: '#e6e2d9', ink: '#22262a', rule: '#5d6b72', speed: 7,
           eye: { slant: 0, open: .12, curve: 0 }, mouth: { curve: 0, open: 0, w: 12, tilt: 0 } },
@@ -22,18 +22,18 @@ export const EMO = {
           eye: { slant: -8, open: .15, curve: -.6 }, mouth: { curve: .35, open: 0, w: 12, tilt: 0 } },
 };
 export const EMO_KEYS = Object.keys(EMO);
-// 界面显示用的英文名（内部仍用中文键）
+// English names shown in the UI (Chinese keys are used internally)
 export const EN = { 平静: 'calm', 开心: 'happy', 伤心: 'sad', 生气: 'angry', 焦虑: 'anxious', 惊讶: 'surprised', 厌恶: 'disgusted', 疑问: 'puzzled', 关心: 'caring' };
 export const en = (k) => EN[k] || k || '';
 
-// 任意情绪词 → 9 种之一（synonyms 来自 lexicon.json）
+// any emotion word → one of the 9 (synonyms from lexicon.json)
 export function toEmo(word, synonyms) {
   if (EMO[word]) return word;
   for (const [k, words] of Object.entries(synonyms || {})) if (words.some(w => word && word.includes(w))) return k;
   return '平静';
 }
 
-// 表情：传情绪名，或一组（混合后的）参数
+// Face: pass an emotion name or a set of (blended) parameters
 export function faceSVG(nameOrParams, ink = '#15171b') {
   const e = typeof nameOrParams === 'string' ? EMO[nameOrParams] : nameOrParams;
   const sw = 2.2, cx = 50, eyeY = 44, gap = 11, mouthY = 60;
@@ -46,7 +46,7 @@ export function faceSVG(nameOrParams, ink = '#15171b') {
     else s = `<ellipse rx="${half}" ry="${0.6 + open * 3}" fill="${ink}"/>`;
     return `<g transform="translate(${x} ${eyeY}) rotate(${a})">${s}</g>`;
   };
-  // 眉毛：tilt 正 = 内侧往下压（生气），负 = 内侧往上抬（伤心 / 焦虑）；a = 浓淡（混合时用）
+  // Brows: tilt positive = inner ends down (angry), negative = inner ends up (sad / anxious); a = opacity (for blending)
   const brow = (side) => {
     const b = e.brow; if (!b || (b.a ?? 1) < .25) return '';
     const x = cx + side * gap, y = eyeY - 8 + (b.y || 0), inner = x - side * 5, outer = x + side * 5;
@@ -55,7 +55,7 @@ export function faceSVG(nameOrParams, ink = '#15171b') {
   const m = e.mouth, h = m.w / 2;
   const mouth = m.open > .6
     ? `<ellipse rx="${h * .7}" ry="${3 + m.open * 2}" fill="none" stroke="${ink}" stroke-width="${sw}"/>`
-    : m.wave > .5   // 抖动的嘴（焦虑）
+    : m.wave > .5   // wavy mouth (anxious)
     ? `<path d="M${-h} 0 q${h / 3} -2.4 ${h * 2 / 3} 0 t${h * 2 / 3} 0 t${h * 2 / 3} 0" fill="none" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`
     : `<path d="M${-h} 0 Q0 ${m.curve * 9} ${h} 0${m.open ? ` Q0 ${m.curve * 9 + m.open * 8} ${-h} 0` : ''}" fill="none" stroke="${ink}" stroke-width="${sw}" stroke-linecap="round"/>`;
   return `<svg viewBox="0 0 100 100" aria-hidden="true"><g transform="rotate(${e.headTilt || 0} 50 50)">${brow(-1)}${brow(1)}${eye(-1)}${eye(1)}<g transform="translate(${cx} ${mouthY}) rotate(${m.tilt})">${mouth}</g></g></svg>`;
@@ -69,7 +69,7 @@ export function orbHTML(name) {
   return `<div class="orb"><div class="glow" style="${glowStyle(e.c, e.speed)}"></div>${faceSVG(name)}</div>`;
 }
 
-// 多种情绪按比例混合：表情参数和颜色都取加权平均
+// Blend several emotions by weight: face parameters and colours are weighted averages
 export function blendParams(w) {
   const tot = Object.values(w).reduce((a, b) => a + b, 0) || 1;
   const p = { eye: { slant: 0, open: 0, curve: 0, asym: 0 }, mouth: { curve: 0, open: 0, w: 0, tilt: 0, wave: 0 }, brow: { tilt: 0, y: 0, arch: 0, a: 0 }, headTilt: 0 };
@@ -93,7 +93,7 @@ export function mixColor(w) {
   return '#' + h(r) + h(g) + h(b);
 }
 
-// 给一个元素套上某种情绪的配色
+// apply an emotion's colour theme to an element
 export function applyTheme(el, name) {
   const e = EMO[name];
   for (const k of ['top', 'topInk', 'bottom', 'ink', 'rule']) el.style.setProperty('--' + k, e[k]);

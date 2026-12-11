@@ -12,7 +12,7 @@ const mind = initMind();
 const sense = initSense({ toTab, onThemeChange: () => setNavInk() });
 initCall({ sense, onThemeChange: () => setNavInk() });
 
-// ---------- 页面切换 ----------
+// ---------- Page switching ----------
 function setNavInk() {
   const ink = page === 'mind' ? '#e9e3d7' : getComputedStyle($('#page-' + page)).getPropertyValue('--topInk').trim();
   $('#nav').style.setProperty('--navInk', ink || '#22262a');
@@ -26,7 +26,7 @@ document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
   setNavInk();
 });
 
-// ---------- 推测页 ----------
+// ---------- Read page ----------
 function showAnalysis(a) {
   const el = $('#page-read');
   if (!a) return;
@@ -59,15 +59,15 @@ function showTone(t) {
   sense.onTone(t);
 }
 
-// 中间那条线：这个网页上刚删掉的话
+// the middle line: words just deleted on this page
 async function showLine(drafts) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const here = drafts.filter(d => tab && d.url === tab.url).slice(-6).map(d => `<s>${esc(d.text)}</s>`);
   const items = here.length ? here : ['<span class="empty">what you delete here will drift along this line</span>'];
-  $('#lineDrafts').innerHTML = [...items, ...items].join('');   // 重复一遍，循环滚动不断开
+  $('#lineDrafts').innerHTML = [...items, ...items].join('');   // repeat once so the loop scrolls seamlessly
 }
 
-// ---------- 数据同步 ----------
+// ---------- Data sync ----------
 async function loadDrafts() {
   const { drafts = [], burned = 0 } = await chrome.storage.local.get(['drafts', 'burned']);
   const open = drafts.filter(d => d.status !== 'kept').length;
@@ -84,7 +84,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.drafts || changes.burned)) loadDrafts();
 });
 chrome.tabs.onActivated.addListener(loadDrafts);
-// 右上角显示用的引擎：后端接了 Claude 就是 claude，否则用插件自带的本地模型（local）
+// engine shown top right: claude if the backend has Claude, otherwise the built-in local model (local)
 fetch('http://localhost:8765/health').then(r => r.json())
   .then(h => { $('#engine').textContent = h.engine === 'claude' ? 'claude' : 'local'; })
   .catch(() => { $('#engine').textContent = 'local'; $('#engine').title = 'Using the emotion model built into the extension (runs on this computer)'; });

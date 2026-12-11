@@ -1,11 +1,11 @@
-// 通话页：不打字的时候，什么算「没说出口的话」
-// - 你的声音：Web Speech API 实时转文字，找出「说到一半咽回去」「说完又收回」「改口」的话
-// - 对方的声音：chrome.tabCapture 听通话网页的声音
-//     · 一句一句切开，交给本机后端的 Whisper 转成文字（像语音输入），再推测情绪、给出回复建议
-//     · 同时分析音量 / 语速 / 音调，和这通电话里更早的时候比
-// - 沉默：对方说完，你很久没有接话
-// - 你的表情：沿用感知页的摄像头
-// 每个事件都存进 Unsent 草稿；挂断后生成回看（B）；通话网页底部可以显示一条提示（C）。
+// Call page: what counts as "unsaid" when you're not typing
+// - Your voice: Web Speech API live transcription, catching things you started and swallowed, took back, or rephrased
+// - Their voice: chrome.tabCapture listens to the call page's audio
+//     · split into sentences, transcribed by Whisper in the local backend (like voice typing), then read for emotion and reply suggestions
+//     · also analyses volume / pace / pitch, compared with earlier in the same call
+// - Silence: they finished and you didn't answer for a long time
+// - Your face: reuses the Sense page's camera
+// Every event is saved to Unsent drafts; hanging up produces a recap (B); a hint strip can appear at the bottom of the call page (C).
 import { EMO, en, applyTheme, faceSVG, glowStyle } from '../lib/emotions.js';
 import { lexTone, lexReading } from '../lib/lexicon.js';
 
@@ -27,7 +27,7 @@ const meaningful = (s) => cjk(s) >= 2 || words(s) >= 2;
 const median = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
 const mean = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
 
-// 在 text 里找最早出现的标记词（不分大小写）
+// find the earliest marker word in text (case-insensitive)
 function find(text, list, atStart = false) {
   const low = text.toLowerCase();
   let best = null;
@@ -39,7 +39,7 @@ function find(text, list, atStart = false) {
   return best;
 }
 
-// 自相关估计音高（80–400 Hz）
+// estimate pitch by autocorrelation (80–400 Hz)
 function pitchOf(buf, rate) {
   const minLag = Math.floor(rate / 400), maxLag = Math.floor(rate / 80);
   let best = 0, bestLag = 0, e0 = 0;
@@ -69,7 +69,7 @@ export function initCall({ sense, onThemeChange }) {
   let heard = [], pendingStt = 0, reading = null, sttOk = false, sttQueue = Promise.resolve();
   const cut = { on: false, chunks: [], pre: [], quiet: 0, voiced: 0 };
 
-  // ---------- 通话前的设置 ----------
+  // ---------- Settings before the call ----------
   const setLang = () => { $('#optLang').textContent = lang === 'zh-CN' ? '中文' : 'EN'; };
   setLang();
   $('#optLang').onclick = () => { lang = lang === 'zh-CN' ? 'en-US' : 'zh-CN'; setLang(); };
@@ -82,7 +82,7 @@ export function initCall({ sense, onThemeChange }) {
     said.push({ mark: true, t: Date.now(), face: freshFace() });
     addEvent('marked', '', '');
   };
-  // 点对方之前说过的某一句：回看那一句的推测和建议
+  // Click something they said earlier: review that line's reading and suggestions
   let selIdx = null, selAt = 0;
   $('#heard').addEventListener('click', (e) => {
     const sp = e.target.closest('[data-i]'); if (!sp) return;
@@ -132,7 +132,7 @@ export function initCall({ sense, onThemeChange }) {
       tabInfo = tab ? { id: tab.id, url: tab.url, title: tab.title, host: (() => { try { return new URL(tab.url).host; } catch { return ''; } })() } : {};
       ctx = new AudioContext();
       micStream = await mic();
-      // 分析节点接到一条静音的路径上：Chrome 只处理最终通到扬声器的节点
+      // connect the analyser to a muted path: Chrome only processes nodes that reach the speakers
       const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
       myAn = ctx.createAnalyser(); myAn.fftSize = 2048;
       ctx.createMediaStreamSource(micStream).connect(myAn); myAn.connect(sink);
@@ -140,9 +140,9 @@ export function initCall({ sense, onThemeChange }) {
         try {
           tabStream = await listenTab(tabInfo.id);
           const src = ctx.createMediaStreamSource(tabStream);
-          src.connect(ctx.destination);                 // 录下网页声音会让网页静音，所以再放出来
+          src.connect(ctx.destination);                 // capturing the tab's audio mutes it, so play it back
           theirAn = ctx.createAnalyser(); theirAn.fftSize = 2048; src.connect(theirAn); theirAn.connect(sink);
-          // 把对方的声音一段一段取出来，交给后端转文字
+          // cut their voice into chunks and send them to the backend for transcription
           const proc = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain();
           mute.gain.value = 0; src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
           proc.onaudioprocess = (e) => onPcm(e.inputBuffer.getChannelData(0));
@@ -196,7 +196,7 @@ export function initCall({ sense, onThemeChange }) {
     show('end');
   }
 
-  // ---------- 你的话 ----------
+  // ---------- Your words ----------
   function startRec() {
     rec = new SR(); rec.lang = lang; rec.continuous = true; rec.interimResults = true;
     rec.onresult = (e) => {
@@ -217,14 +217,14 @@ export function initCall({ sense, onThemeChange }) {
     rec.start();
   }
 
-  // 你说完的一句话
+  // a sentence you finished
   function onFinal(seg) {
     seg = seg.trim(); interim = '';
     if (!seg || heard.some(h => Date.now() - h.t < 20000 && isEcho(seg, h.text))) return;
     const now = Date.now(), prev = [...said].reverse().find(x => x.text || x.del);
-    // 刚才那句看起来没说完，你又接着说了：不算咽回去
+    // the last sentence looked unfinished but you kept going: not swallowed
     if (pendingCut && !find(seg, TAKEBACK, true)) pendingCut = null;
-    // 1) 同一句里：前半句，然后「算了 / 没事 / 我是说…」
+    // 1) Within one sentence: a first half, then "never mind / it's nothing / I mean…"
     for (const [list, how] of [[TAKEBACK, 'taken back'], [CORRECT, 'rephrased']]) {
       const hit = find(seg, list);
       if (hit && hit.i > 0 && meaningful(seg.slice(0, hit.i))) {
@@ -234,7 +234,7 @@ export function initCall({ sense, onThemeChange }) {
         return afterFinal(after);
       }
     }
-    // 2) 这一句以「算了 / never mind」开头：上一句被收回
+    // 2) This sentence starts with "never mind": the previous one is taken back
     if (find(seg, TAKEBACK, true) && prev && prev.text && now - prev.t < 5000 && meaningful(prev.text)) {
       if (pendingCut && pendingCut.item === prev) pendingCut = null;
       prev.del = prev.text; delete prev.text; prev.face = freshFace();
@@ -244,11 +244,11 @@ export function initCall({ sense, onThemeChange }) {
     }
     const item = { text: seg, t: now };
     said.push(item);
-    // 3) 最后一小段是「但是 / 其实 / honestly I think…」开了个头：如果接下来没再说，就算说到一半咽回去
+    // 3) It ends on an opener like "but / actually / honestly I think…": if nothing follows, it was swallowed
     const low = seg.toLowerCase();
     let j = -1, restFrom = -1;
     for (const o of OPENERS) { const k = low.lastIndexOf(o); if (k > j) { j = k; restFrom = k + o.length; } }
-    // 连在一起的开头词一起算（but honestly I think …）
+    // consecutive openers count together (but honestly I think …)
     for (let moved = true; j > 0 && moved;) {
       moved = false;
       for (const o of OPENERS) {
@@ -256,15 +256,15 @@ export function initCall({ sense, onThemeChange }) {
         if (k >= 0 && k < j && k + o.trimEnd().length >= j - 1) { j = k; moved = true; break; }
       }
     }
-    // 句子已经用 ? ! . 收尾，或者 actually / honestly 夹在句子中间当副词（you actually did）：话是说完了的
+    // the sentence already ends with ? ! . or actually / honestly is a mid-sentence adverb (you actually did): it was finished
     const adverb = j > 0 && /^(actually|honestly)/.test(low.slice(j)) && /[a-z]\s*$/.test(low.slice(0, j));
     if (j >= 0 && !/[?？!！.。]\s*$/.test(seg) && !adverb) {
-      const rest = seg.slice(restFrom);          // 最后一个开头词后面，只说了一两个字
+      const rest = seg.slice(restFrom);          // only a word or two after the last opener
       if (cjk(rest) <= 2 && words(rest) <= 2 && (j > 0 || meaningful(seg))) pendingCut = { item, clause: seg.slice(j).trim(), t: now };
     }
     afterFinal(seg);
   }
-  // 嘴上听起来平静，脸上却是焦虑 / 伤心 / 生气：这句话背后没说出口的感受，也记下来
+  // Sounds calm but your face is anxious / sad / angry: record the unsaid feeling behind it too
   const CALM = ['平静', '开心'];
   function checkMasked() {
     const f = freshFace(), item = [...said].reverse().find(x => x.text);
@@ -281,7 +281,7 @@ export function initCall({ sense, onThemeChange }) {
     said.splice(k, 1, ...(head ? [{ text: head, t: item.t }] : []), { del: clause, t: item.t, cut: true, face: freshFace() });
     addEvent('cut off', clause, '');
   }
-  // 只分析刚说完的这一句（同一句里收回的部分不算进语气）
+  // only analyse the sentence just finished (parts taken back within it don't count toward tone)
   async function afterFinal() {
     const last = [...said].reverse().find(x => x.text || x.del);
     if (!last) return;
@@ -301,7 +301,7 @@ export function initCall({ sense, onThemeChange }) {
     renderStream();
   }
 
-  // ---------- 事件 → Unsent 草稿 ----------
+  // ---------- Events → Unsent drafts ----------
   const freshFace = () => (face && Date.now() - face.t < 4000 ? face : null);
   async function addEvent(how, text, after, extra = {}) {
     const last = [...heard].reverse().find(h => h.t <= (extra.at != null ? start + extra.at : Date.now()) + 1500);
@@ -313,7 +313,7 @@ export function initCall({ sense, onThemeChange }) {
     }
     const label = how === 'masked' ? `sounded ${en(ev.words || "平静")} · face looked ${ev.face ? en(ev.face.label) : ''}` : how === 'marked' ? `a moment you marked${ev.anchor ? ` · after “${ev.anchor.slice(0, 24)}${ev.anchor.length > 24 ? '…' : ''}”` : ''}` : how === 'silence' ? `silence · ${ev.sec} s after ${ev.anchor ? `“${ev.anchor.slice(0, 24)}${ev.anchor.length > 24 ? '…' : ''}”` : 'they spoke'}`
       : after ? `${how} → “${after.slice(0, 22)}${after.length > 22 ? '…' : ''}”` : how;
-    const emo = how === 'masked' && ev.face ? ev.face.label : how === 'silence' || how === 'marked' ? (ev.them || '平静') : (await lexTone(text)).emotion;   // 记下的是脸上的情绪
+    const emo = how === 'masked' && ev.face ? ev.face.label : how === 'silence' || how === 'marked' ? (ev.them || '平静') : (await lexTone(text)).emotion;   // records the emotion on your face
     const { drafts = [] } = await chrome.storage.local.get('drafts');
     ev.draftId = crypto.randomUUID();
     drafts.push({
@@ -326,7 +326,7 @@ export function initCall({ sense, onThemeChange }) {
   }
   function setHint(t, ms = 20000) { hint = t; hintUntil = Date.now() + ms; }
 
-  // ---------- 声音分析（每 50 ms） ----------
+  // ---------- Audio analysis (every 50 ms) ----------
   function level(an) {
     an.getFloatTimeDomainData(fbuf);
     let s = 0;
@@ -335,7 +335,7 @@ export function initCall({ sense, onThemeChange }) {
   }
   let lastTick = 0;
   function tick() {
-    const now = Date.now(), dt = lastTick ? Math.min(1500, now - lastTick) : 50;   // 后台时定时器会变慢：按真实经过的时间算
+    const now = Date.now(), dt = lastTick ? Math.min(1500, now - lastTick) : 50;   // timers slow down in the background: use real elapsed time
     lastTick = now;
     if (myAn) {
       const r = level(myAn);
@@ -354,7 +354,7 @@ export function initCall({ sense, onThemeChange }) {
       if (acc.frames % 2 === 0) { wave.push(r); if (wave.length > 48) wave.shift(); }
     }
     const youOn = now - lastYouOn < 400 || now - lastAsr < 700, theyOn = now - lastTheyOn < 400;
-    // 沉默：对方说了一阵，停下来以后，你超过 6 秒没有接话
+    // Silence: they talked for a while, stopped, and you didn't reply for over 6 seconds
     if (theyOn) { theyRun += dt; lastTheyEnd = now; }
     if (youOn) theyRun = 0;
     if (silence && (theyOn || youOn)) endSilence();
@@ -363,7 +363,7 @@ export function initCall({ sense, onThemeChange }) {
       said.push(silence.item);
     }
     if (silence && now - silence.start > 10000 && hint.indexOf('moment') === -1) setHint('It’s okay to take a moment.', 8000);
-    // 开了头的半句话：3.5 秒内没再说，就算咽回去了
+    // a started half-sentence: if nothing follows within 3.5 s, it was swallowed
     if (pendingCut && now - pendingCut.t > 3500 && !youOn) confirmCut();
     renderLive();
   }
@@ -374,7 +374,7 @@ export function initCall({ sense, onThemeChange }) {
     silence = null; theyRun = 0;
   }
 
-  // 每秒：汇总对方这一秒的声音，和这通电话里更早的时候比
+  // Every second: summarise their audio for that second and compare with earlier in the call
   function perSecond() {
     if (theirAn && acc.frames) {
       const vf = acc.voiced / acc.frames;
@@ -413,8 +413,8 @@ export function initCall({ sense, onThemeChange }) {
     if (!them || them.emo !== emo) { them = { emo, word: THEM_WORD[emo] }; if (!freshReading()) setThem(emo); }
   }
 
-  // ---------- 对方说了什么 ----------
-  // 每块约 85 ms：有声音就开始收，安静 0.8 秒（或超过 12 秒）就算一句
+  // ---------- What they said ----------
+  // ~85 ms per block: start collecting on sound; 0.8 s of quiet (or over 12 s) ends a sentence
   function onPcm(x) {
     if (!live || !sttOk) return;
     const d = new Float32Array(x);
@@ -436,7 +436,7 @@ export function initCall({ sense, onThemeChange }) {
   function sendSpeech(chunks, t0) {
     const rate = ctx.sampleRate, n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n);
     let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
-    const r = rate / 16000, out = new Float32Array(Math.floor(n / r));     // 降到 16 kHz（取平均，顺便去掉高频）
+    const r = rate / 16000, out = new Float32Array(Math.floor(n / r));     // downsample to 16 kHz (averaging also removes high frequencies)
     for (let i = 0; i < out.length; i++) {
       const a = Math.floor(i * r), b = Math.min(n, Math.floor((i + 1) * r));
       let sum = 0; for (let k = a; k < b; k++) sum += all[k];
@@ -455,7 +455,7 @@ export function initCall({ sense, onThemeChange }) {
   async function onHeard(text, t) {
     const h = { text, t, at: t - start };
     heard.push(h); selIdx = null;
-    // 没戴耳机时，你的麦克风可能也听到了这句：把它从「你说的话」里去掉
+    // without headphones your mic may have picked this up too: remove it from your words
     for (let i = said.length - 1; i >= 0; i--) {
       const x = said[i];
       if (x.t && Math.abs(x.t - Date.now()) < 25000 && isEcho(x.text || x.del || '', text)) said.splice(i, 1);
@@ -470,7 +470,7 @@ export function initCall({ sense, onThemeChange }) {
       if (res.ok) r = await res.json();
     } catch {}
     if (!r) r = await lexReading(text);
-    if (heard[heard.length - 1] !== h) return;          // 已经有更新的一句
+    if (heard[heard.length - 1] !== h) return;          // a newer sentence already arrived
     reading = { ...r, emotion: EMO[r.emotion] ? r.emotion : '平静', t: Date.now(), text };
     h.reading = reading;
     setThem(reading.emotion);
@@ -482,11 +482,11 @@ export function initCall({ sense, onThemeChange }) {
     const { drafts = [] } = await chrome.storage.local.get('drafts');
     await chrome.storage.local.set({ drafts: drafts.filter(d => d.id !== ev.draftId) });
   }
-  const shown = () => (selIdx != null && heard[selIdx] && heard[selIdx].reading) || null;      // 正在回看的那一句
+  const shown = () => (selIdx != null && heard[selIdx] && heard[selIdx].reading) || null;      // the line being reviewed
   const freshReading = () => shown() || (reading && Date.now() - reading.t < 180000 ? reading : null);
   const currentEmo = () => (freshReading() ? reading.emotion : them ? them.emo : null);
   function themWord() { const r = freshReading(); return r ? (r.guess || en(r.emotion)) : them ? them.word : ''; }
-  // 两句话是不是同一句（比较两字组合的重合度）
+  // are two sentences the same (bigram overlap)
   function isEcho(a, b) {
     const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const x = norm(a), y = norm(b);
@@ -497,7 +497,7 @@ export function initCall({ sense, onThemeChange }) {
   }
 
   function renderHeard() {
-    if (selIdx != null && Date.now() - selAt > 20000) selIdx = null;        // 20 秒后回到最新一句
+    if (selIdx != null && Date.now() - selAt > 20000) selIdx = null;        // return to the latest line after 20 seconds
     const from = Math.max(0, heard.length - 3), last = heard.slice(from);
     $('#heard').innerHTML = (last.length ? last.map((h, k) => { const i = from + k, cur = selIdx != null ? i === selIdx : i === heard.length - 1; return `<span data-i="${i}" class="${cur ? (selIdx != null ? 'sel' : '') : 'prev'}">${esc(h.text)}</span>`; }).join(' ') : '')
       + (pendingStt ? ' <span class="now">…</span>' : '')
@@ -509,9 +509,9 @@ export function initCall({ sense, onThemeChange }) {
     $('#couldSayList').innerHTML = sugg.map(x => `<p>${esc(typeof x === 'string' ? x : x.text)}</p>`).join('');
   }
 
-  // ---------- 画面 ----------
+  // ---------- Rendering ----------
   function renderStream() {
-    // 只显示刚说完的这一句（连同这一句里收回的部分），以及它后面的沉默 / Mark；之前的话都在回看页里
+    // Show only the sentence just finished (with any part taken back) and the silence / Mark after it; earlier lines are in the recap
     const one = (x) => x.gap ? `<span class="gap" title="${x.sec ? x.sec + ' s' : ''}"></span>`
       : x.mark ? '<span class="markTick"></span>'
       : x.masked ? `<span class="masked" data-tip="${mmss(x.t - start)} · you looked ${en(x.face.label)}">${esc(x.text)}</span>` : x.del ? `<del data-tip="${mmss(x.t - start)}${x.face ? ' · you looked ' + en(x.face.label) : ''}">${esc(x.del)}</del>` : esc(x.text);
@@ -519,7 +519,7 @@ export function initCall({ sense, onThemeChange }) {
     const cur = li >= 0 ? said.filter(x => x.t === said[li].t && (x.text || x.del)) : [];
     const tail = said.slice(li + 1).filter(x => x.gap || x.mark);
     $('#stream').innerHTML = interim ? `<span class="now">${esc(interim)}</span>` : ([...cur, ...tail].map(one).join(' ') || '<span class="now">Listening…</span>');
-    // 这一句的分析：听起来像什么 + 说的时候脸上是什么
+    // this sentence's analysis: how it sounded + what your face showed
     const tone = cur.find(x => x.tone)?.tone, fl = (cur.find(x => x.face)?.face || cur.find(x => x.faceAt)?.faceAt)?.label;
     const dot = (k) => `<i style="background:${EMO[k].c}"></i>`;
     $('#saidRead').innerHTML = interim || !tone ? '' : `sounds ${dot(tone)}<b>${en(tone)}</b>`
@@ -552,7 +552,7 @@ export function initCall({ sense, onThemeChange }) {
   }
   function render() { renderStream(); renderLive(); renderHeard(); }
 
-  // C：通话网页底部的提示条
+  // C: hint strip at the bottom of the call page
   function sendStrip() {
     if (!live || !stripOn) return;
     const now = Date.now(), ev = events[events.length - 1], f = freshFace();
@@ -572,7 +572,7 @@ export function initCall({ sense, onThemeChange }) {
     chrome.runtime.sendMessage({ type: 'toTab', payload }).catch(() => {});
   }
 
-  // B：挂断以后
+  // B: after hanging up
   function renderEnd(dur) {
     const n = events.length;
     events.sort((a, b) => a.at - b.at);
@@ -580,7 +580,7 @@ export function initCall({ sense, onThemeChange }) {
     $('#endMeta').textContent = `CALL ENDED · ${Math.max(1, Math.round(dur / 60000))} MIN`;
     $('#endTitle').textContent = n === 0 ? 'Nothing held back this time' : n === 1 ? '1 thing almost said' : `${n} things almost said`;
     const segs = samples.length ? samples : [{ at: 0, emo: null }];
-    // 你的脸：一整通电话里最多的那种不平静的表情
+    // your face: the most frequent non-calm expression during the call
     const mine = segs.map(s => s.me).filter(Boolean), cnt = {};
     mine.forEach(l => { if (!CALM.includes(l)) cnt[l] = (cnt[l] || 0) + 1; });
     const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0], share = top ? cnt[top] / mine.length : 0;
@@ -590,7 +590,7 @@ export function initCall({ sense, onThemeChange }) {
     const row = (key, cls) => `<div class="bar ${cls}">${segs.map(s => `<span style="flex:1;background:${s[key] ? EMO[s[key]].c : 'rgba(128,128,128,.18)'}"></span>`).join('')}</div>`;
     $('#endTl').innerHTML = row('emo', 'them') + (mine.length ? row('me', 'you') + '<p class="key mono"><b>they</b> sounded · <b>you</b> looked</p>' : '')
       + events.map(e => {
-        const x = Math.min(99, (e.at / dur) * 100), label = lastLabel < 0 || x - lastLabel > 14;   // 太挤的时间标签不显示
+        const x = Math.min(99, (e.at / dur) * 100), label = lastLabel < 0 || x - lastLabel > 14;   // skip time labels that would overlap
         if (label) lastLabel = x;
         return `<div class="mk${e.how === 'silence' ? '' : ' r'}" data-k="${events.indexOf(e)}" style="left:${x}%" data-t="${label ? mmss(e.at) : ''}"></div>`;
       }).join('');
@@ -604,7 +604,7 @@ export function initCall({ sense, onThemeChange }) {
     $('#endFoot').hidden = n === 0;
   }
 
-  // 回看：点时间轴上的刻度 ↔ 高亮下面那一条；let go = 从 Unsent 里放下
+  // Recap: clicking a timeline tick ↔ highlights the matching row; let go = remove it from Unsent
   function linkEnd() {
     const on = (k, scroll) => {
       document.querySelectorAll('#callEnd [data-k]').forEach(el => el.classList.toggle('on', el.dataset.k === String(k)));
@@ -625,7 +625,7 @@ export function initCall({ sense, onThemeChange }) {
   }
 
   show('idle');
-  // 调试 / 拍摄用：在控制台里模拟你说的话，例如 PRCall.say('我其实不想去 算了 都行')
+  // For debugging / filming: simulate your speech from the console, e.g. PRCall.say('我其实不想去 算了 都行')
   self.PRCall = { say: (t) => { if (live) { lastAsr = Date.now(); onFinal(t); } }, hear: (t) => { if (live) onHeard(t, Date.now()); }, end: endCall, get live() { return live; }, get events() { return events; }, get heard() { return heard; }, get debug() { return { theyRun, sinceThey: Date.now() - lastTheyOn, sinceYou: Date.now() - lastYouOn, sinceAsr: Date.now() - lastAsr, theirFloor, myFloor, silence: !!silence }; } };
   return {};
 }

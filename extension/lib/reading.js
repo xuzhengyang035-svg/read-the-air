@@ -1,5 +1,5 @@
-// 把本地模型的排名换成插件统一的格式：
-// { emotion: 9 种之一, guess, also, tags[], suggestions[] }，以及你正在写的话的 { emotion, note }
+// Convert the local model's ranking to the extension's common format:
+// { emotion: one of 9, guess, also, tags[], suggestions[] }, and { emotion, note } for what you're typing
 const GUESS = {
   平静: 'calm', 开心: 'happy', 伤心: 'let down', 生气: 'irritated', 焦虑: 'anxious',
   惊讶: 'surprised', 厌恶: 'put off', 疑问: 'curious', 关心: 'caring',
@@ -10,7 +10,7 @@ const TAG = {
   认同对方: 'agreeing', 寻求倾听: 'wants to be heard', 寻求认同: 'seeking agreement',
 };
 
-// 回复建议：先看对方想对这段对话做什么（态度），没有明显态度再看情绪
+// Reply suggestions: first what they want from the conversation (attitude); if no clear attitude, the emotion
 const SUGG_EN = {
   寻求倾听: ['I’m here. What happened?', 'Take your time, I’m listening.', 'I’m a bit busy now, can I call you in ten minutes?'],
   寻求认同: ['I get why that bothered you.', 'What part bothers you the most?', 'I see it a bit differently, but I understand.'],
@@ -54,8 +54,8 @@ const SUGG_ZH = {
 const STRONG = ['寻求倾听', '寻求认同', '想结束对话', '感谢', '道歉缓和', '抗拒对话', '阴阳怪气', '反对分歧', '敷衍应付'];
 const isZh = (t) => /[一-鿿]/.test(t);
 
-// emo / att：rank() 的结果
-// 「平静」这一类的参考例句最杂，分数接近时让给更具体的情绪
+// emo / att: results of rank()
+// The "calm" class has the most mixed examples; when scores are close, prefer a more specific emotion
 function prefer(emo) {
   return emo.map(e => ({ ...e, score: e.label === '平静' ? e.score - 0.012 : e.score })).sort((a, b) => b.score - a.score);
 }
@@ -64,12 +64,12 @@ export function toReading(text, emo0, att) {
   const emo = prefer(emo0);
   const top = emo[0].label, second = emo[1];
   const a0 = att[0], a1 = att[1];
-  // 态度要明显胜出才显示（第一名比第三名高出一截），否则宁可不贴标签
+  // Only show an attitude when it clearly wins (first well above third); otherwise no tag
   const a2 = att[2] || a1;
   const clear = a0.score - a2.score >= 0.015;
   const tags = clear ? [a0.label] : [];
   if (clear && a1 && a0.score - a1.score < 0.006 && a1.score - a2.score >= 0.01) tags.push(a1.label);
-  // 态度很明确（或者是「嗯」「ok」这种很短的话）时，按态度给建议；否则按情绪
+  // When the attitude is clear (or the message is very short, like "mm" or "ok"), suggest by attitude; otherwise by emotion
   const key = STRONG.includes(a0.label) && (a0.score - a1.score >= 0.025 || (clear && text.trim().length <= 4)) ? a0.label : top;
   const sugg = (isZh(text) ? SUGG_ZH : SUGG_EN)[key] || SUGG_EN.平静;
   return {
