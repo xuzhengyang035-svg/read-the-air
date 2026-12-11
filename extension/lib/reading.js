@@ -60,8 +60,21 @@ function prefer(emo) {
   return emo.map(e => ({ ...e, score: e.label === '平静' ? e.score - 0.012 : e.score })).sort((a, b) => b.score - a.score);
 }
 
+// Attitudes that are cold toward the other person: with one of these, the emotion can't be a warm one
+const COLD = ['抗拒对话', '敷衍应付', '阴阳怪气'];
+const WARM = ['开心', '关心', '惊讶', '疑问'];
+function coldClear(att) {
+  const a0 = att[0], a2 = att[2] || att[1];
+  return COLD.includes(a0.label) && a0.score - a2.score >= 0.015 ? a0.label : '';
+}
+// "fine. do what you want" should not read as caring: move warm emotions below the cold ones
+function consistent(emo, att) {
+  if (!coldClear(att) || !WARM.includes(emo[0].label)) return emo;
+  return [...emo.filter(e => !WARM.includes(e.label)), ...emo.filter(e => WARM.includes(e.label))];
+}
+
 export function toReading(text, emo0, att) {
-  const emo = prefer(emo0);
+  const emo = consistent(prefer(emo0), att);
   const top = emo[0].label, second = emo[1];
   const a0 = att[0], a1 = att[1];
   // Only show an attitude when it clearly wins (first well above third); otherwise no tag
@@ -70,7 +83,7 @@ export function toReading(text, emo0, att) {
   const tags = clear ? [a0.label] : [];
   if (clear && a1 && a0.score - a1.score < 0.006 && a1.score - a2.score >= 0.01) tags.push(a1.label);
   // When the attitude is clear (or the message is very short, like "mm" or "ok"), suggest by attitude; otherwise by emotion
-  const key = STRONG.includes(a0.label) && (a0.score - a1.score >= 0.025 || (clear && text.trim().length <= 4)) ? a0.label : top;
+  const key = STRONG.includes(a0.label) && (a0.score - a1.score >= 0.025 || (clear && text.trim().length <= 4) || coldClear(att)) ? a0.label : top;
   const sugg = (isZh(text) ? SUGG_ZH : SUGG_EN)[key] || SUGG_EN.平静;
   return {
     emotion: top,
@@ -82,13 +95,13 @@ export function toReading(text, emo0, att) {
 }
 
 export function toTone(text, emo0, att) {
-  const emo = prefer(emo0);
+  const emo = consistent(prefer(emo0), att);
   const clear = att[0].score - (att[2] || att[1]).score >= 0.015;
   const top = emo[0].label, a = clear ? att[0].label : '';
   let note = '';
   if (top === '生气' || top === '厌恶') note = 'This might come across as sharp.';
   else if (a === '阴阳怪气') note = 'This might read as sarcastic.';
-  else if (a === '敷衍应付' && text.trim().length <= 12) note = 'This might read as a little dismissive.';
+  else if (a === '敷衍应付' && text.trim().length <= 30) note = 'This might read as a little dismissive.';
   else if (a === '抗拒对话') note = 'This might sound like you want to stop talking.';
   return { emotion: top, note };
 }
