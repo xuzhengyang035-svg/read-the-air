@@ -105,7 +105,7 @@
   document.addEventListener('focusin', (e) => {
     const el = editableRoot(e.target);
     if (!isEditable(el) || !isChatBox(el)) return;
-    if (el !== active) resetFor(el);
+    if (el !== active) { resetFor(el); setTimeout(scanLatest, 300); }
     placeBadge();
   }, true);
   document.addEventListener('input', (e) => { if (active && active.contains(e.target)) onChange(); }, true);
@@ -188,6 +188,33 @@
     if (r.left > mid && box.right - r.right < 120) return false;          // 靠右的气泡：大多是自己发的
     return !isMine(el.innerText);
   }
+  // 刚点进聊天框时：读一下屏幕上已经有的、对方最新的那条（不用等对方再发一条）
+  function scanLatest() {
+    if (!active || !document.contains(active)) return;
+    if (siteSel) {
+      const els = [...document.querySelectorAll(siteSel)].filter(el => !isMine(el.innerText));
+      const el = els[els.length - 1];
+      if (el) incoming(el.innerText, el);
+      return;
+    }
+    const seen = new Set(), list = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      const el = n.parentElement;
+      if (!el || seen.has(el) || n.textContent.trim().length < 2) continue;
+      seen.add(el); list.push(el);
+    }
+    const ok = list.filter(el => {
+      if (el.closest('.unsent-chip, .unsent-badge, .pr-strip, script, style, button, nav, header, [contenteditable="true"]')) return false;
+      const t = (el.innerText || '').trim();
+      return t.length >= 2 && t.length <= 500 && !UI_TEXT.test(t) && looksIncoming(el);
+    });
+    if (!ok.length) return;
+    ok.sort((a, b) => a.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom);
+    const last = ok[ok.length - 1];
+    incoming(last.innerText, last);
+  }
+
   let pending = [], flushT = 0;
   function flush() {
     const list = pending.filter(el => document.contains(el)); pending = [];
