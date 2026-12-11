@@ -29,7 +29,7 @@ async function embed(text) {
 
 async function handle({ kind, text }) {
   const q = await embed(text);
-  const emo = rank(q, 'emotion'), att = rank(q, 'attitude');
+  const emo = rank(q, 'emotion', text), att = rank(q, 'attitude', text);
   return kind === 'tone' ? toTone(text, emo, att) : toReading(text, emo, att);
 }
 

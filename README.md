@@ -11,11 +11,12 @@ extension/              Chrome extension (Manifest V3)
   content.js              Runs in every page: finds the other person's messages, tracks the chat box, saves drafts
   background.js           Picks the engine (Claude → local model → lexicon), stores drafts, relays messages
   offscreen.html / .js    Hidden page that runs the local emotion model
-  lib/knn.js              Local model: compares a sentence embedding with labelled reference sentences
+  lib/knn.js              Local model: nearest labelled reference sentences + a small neural network
   lib/reading.js          Turns scores into emotion + attitude + reply suggestions + tone notes
   lib/emotions.js         Colours and face parameters for the 9 emotions
   lib/lexicon.json        Chinese emotion lexicon (last-resort fallback)
-  models/refs.*           Embeddings of ~5,000 labelled Chinese and English reference sentences
+  models/refs.*           Embeddings of ~40,000 labelled Chinese and English reference sentences (16 MB)
+  models/mlp_emotion.bin  Weights of the small emotion network (400 KB)
   models/Xenova/…         multilingual-e5-small embedding model (118 MB, not in the repo, downloaded on first use)
   sidepanel/              Side panel with four pages: Read / Call / Unsent / Sense
   vendor/                 transformers.js + onnxruntime (model), human (facial expression), matter.js (pebble physics)
@@ -51,9 +52,24 @@ With Node.js installed and `ANTHROPIC_API_KEY` set, run `start-backend.bat` (or 
 2. Otherwise → the built-in local model. Everything runs on your computer; nothing is sent anywhere.
 3. If the local model can't load → the Chinese lexicon.
 
-The local model turns the message into a vector with multilingual-e5-small and compares it with ~5,000 labelled reference sentences. Each emotion (calm, happy, sad, angry, anxious, surprised, disgusted, questioning, caring) and each attitude (wants to be heard, seeking agreement, wants to end the chat, brushing it off, sarcastic, apologising, …) is scored by the average similarity of its three closest examples. Attitude tags are only shown when one clearly stands out. Reply suggestions are templates for the detected emotion or attitude, in the language of the message.
+The local model turns the message into a vector with multilingual-e5-small, then:
+- **Emotion** (calm, happy, sad, angry, anxious, surprised, disgusted, curious, caring): a small neural network (384 → 256 → 9) trained on ~37,000 labelled sentences, averaged with the nearest-neighbour vote (the 15 closest reference sentences per emotion). Chinese uses the nearest neighbours alone, which were more accurate on Chinese.
+- **Attitude** (wants to be heard, seeking agreement, wants to end the chat, brushing it off, not wanting to talk, sarcastic, disagreeing, agreeing, comforting, apologising, thanking): the 5 closest of ~3,600 reference sentences per attitude. A tag is shown only when one attitude clearly stands out.
+- A few rules on top: a clearly cold or dismissive attitude can't come with a warm emotion ("fine. do what you want" is not *caring*), and an uncertain message ending in "?" reads as *curious*.
+- Reply suggestions are templates for the detected attitude or emotion, in the language of the message.
 
-Reference sentences come from [CPED](https://github.com/scutcyr/CPED), the [Simplified Chinese Multi-Emotion Dialogue dataset](https://huggingface.co/datasets/zzhdbw/Simplified_Chinese_Multi-Emotion_Dialogue_Dataset), and hand-written Chinese and English examples. On a held-out Chinese test set the nearest-neighbour approach scored about 82%, against about 17% for the lexicon. English relies mostly on the hand-written examples and is less accurate.
+Accuracy on held-out test sentences (top guess; 9 emotions, so chance is 11%):
+
+| Test set | Before English data | Now |
+|---|---|---|
+| GoEmotions (Reddit comments) | 43% | 62% |
+| EmpatheticDialogues (people telling a friend how they feel) | 38% | 64% |
+| DailyDialog (everyday conversations) | 38% | 59% |
+| Hand-written English chat messages (90) | 82% | 82% |
+| Chinese Multi-Emotion (200) | — | 88% |
+| Attitude: English dataset sentences / hand-written chat (66) | 47% / 86% | 70% / 88% |
+
+These datasets are noisy (annotators often disagree), so 60% is close to what much larger fine-tuned models reach on them. Sarcasm is still the weakest point: "oh great, thanks for nothing" can read as thanks. With the Claude backend, readings use the context and are much better at this.
 
 **Your own message**
 While you type, the side panel shows how your words might read, with a note when they could come across as sharp, sarcastic or dismissive.
@@ -67,6 +83,10 @@ While you type, the side panel shows how your words might read, with a note when
 ## Credits
 | Feature | Project |
 |---|---|
+| Emotion data (English) | [GoEmotions](https://github.com/google-research/google-research/tree/master/goemotions) (Apache-2.0), [EmpatheticDialogues](https://github.com/facebookresearch/EmpatheticDialogues) (CC BY-NC 4.0), [DailyDialog](http://yanran.li/dailydialog) (CC BY-NC-SA 4.0), [iSarcasmEval](https://github.com/iabufarha/iSarcasmEval) (MIT) |
+| Emotion data (Chinese) | [CPED](https://github.com/scutcyr/CPED) (Apache-2.0), [Simplified Chinese Multi-Emotion Dialogue](https://huggingface.co/datasets/zzhdbw/Simplified_Chinese_Multi-Emotion_Dialogue_Dataset) (Apache-2.0) |
 | Sentence embeddings | [intfloat/multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT), run with [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0) |
 | Facial expression | [vladmandic/human](https://github.com/vladmandic/human) (MIT) |
 | Pebble physics | [Matter.js](https://github.com/liabru/matter-js) (MIT) |
+
+Because two of the English datasets are licensed for non-commercial use, the reference files in `extension/models/` are for non-commercial use only.

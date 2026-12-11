@@ -55,10 +55,16 @@ const STRONG = ['寻求倾听', '寻求认同', '想结束对话', '感谢', '�
 const isZh = (t) => /[一-鿿]/.test(t);
 
 // emo / att: results of rank()
-// The "calm" class has the most mixed examples; when scores are close, prefer a more specific emotion
-function prefer(emo) {
-  return emo.map(e => ({ ...e, score: e.label === '平静' ? e.score - 0.012 : e.score })).sort((a, b) => b.score - a.score);
+// (per-class score adjustments live in refs.json; see knn.js)
+// A question the model is unsure about ("hey how was the presentation?") is read as curious
+function prefer(emo, text) {
+  if (/[?？]\s*$/.test(text) && emo[0].label !== '疑问' && emo[0].score < 0.3) {
+    const q = emo.slice(0, 3).find(e => e.label === '疑问');
+    if (q) return [q, ...emo.filter(e => e !== q)];
+  }
+  return emo;
 }
+const TAG_MARGIN = 0.02;   // an attitude tag is shown only when the first attitude is this far above the third
 
 // Attitudes that are cold toward the other person: with one of these, the emotion can't be a warm one
 const COLD = ['抗拒对话', '敷衍应付', '阴阳怪气'];
@@ -74,12 +80,12 @@ function consistent(emo, att) {
 }
 
 export function toReading(text, emo0, att) {
-  const emo = consistent(prefer(emo0), att);
+  const emo = consistent(prefer(emo0, text), att);
   const top = emo[0].label, second = emo[1];
   const a0 = att[0], a1 = att[1];
   // Only show an attitude when it clearly wins (first well above third); otherwise no tag
   const a2 = att[2] || a1;
-  const clear = a0.score - a2.score >= 0.015;
+  const clear = a0.score - a2.score >= TAG_MARGIN;
   const tags = clear ? [a0.label] : [];
   if (clear && a1 && a0.score - a1.score < 0.006 && a1.score - a2.score >= 0.01) tags.push(a1.label);
   // When the attitude is clear (or the message is very short, like "mm" or "ok"), suggest by attitude; otherwise by emotion
@@ -88,15 +94,15 @@ export function toReading(text, emo0, att) {
   return {
     emotion: top,
     guess: GUESS[top],
-    also: second && emo[0].score - second.score < 0.03 ? `or maybe ${GUESS[second.label]}` : '',
+    also: second && second.score >= Math.max(0.2, emo[0].score * 0.5) ? `or maybe ${GUESS[second.label]}` : '',   // emotion scores are probabilities
     tags: tags.map(t => TAG[t]).filter(Boolean),
     suggestions: sugg,
   };
 }
 
 export function toTone(text, emo0, att) {
-  const emo = consistent(prefer(emo0), att);
-  const clear = att[0].score - (att[2] || att[1]).score >= 0.015;
+  const emo = consistent(prefer(emo0, text), att);
+  const clear = att[0].score - (att[2] || att[1]).score >= TAG_MARGIN;
   const top = emo[0].label, a = clear ? att[0].label : '';
   let note = '';
   if (top === '生气' || top === '厌恶') note = 'This might come across as sharp.';
