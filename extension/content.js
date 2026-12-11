@@ -56,9 +56,19 @@
     st.deleting = false;
   }
 
+  // 从侧边栏点进输入框的建议：这些不是你自己写的话，换掉或删掉都不算草稿
+  const suggested = [];
+  const squash = (t) => (t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  function fromSuggestion(t) {
+    t = squash(t);
+    // 整句就是一条建议，或者建议占了这句话的大部分（只在后面补了几个字）
+    return suggested.some(sg => sg && (t === sg || (t.includes(sg) && sg.length >= t.length * 0.7)));
+  }
+
   function commit(how) {
     const removed = st.peak.length - st.last.length;
     const keep = st.peak.trim();
+    if (fromSuggestion(keep)) { st.peak = st.last; st.deleting = false; return; }
     // 存草稿的条件：删掉的部分够长，而且要么整句删光，要么删掉了将近一半
     const cleared = st.last.trim() === '';
     if (keep.length >= 4 && removed >= minRemoved(keep) && (cleared || removed >= st.peak.length * 0.4)) {
@@ -70,7 +80,7 @@
   }
 
   function onChange() {
-    if (!active || st.composing) return;
+    if (!active || st.composing || st.replacing) return;
     const cur = getText(active);
     const sentLike = cur === '' && st.last.length > 0 && (st.sending || !['Backspace', 'Delete', 'cut'].includes(st.lastKey));
     if (sentLike) {                     // 网站在发送后清空了输入框：不是删除
@@ -280,9 +290,17 @@
     }
     if (msg.type === 'replace' && active) {
       const cur = getText(active).trim();
-      if (cur) { st.peak = st.last = cur; st.deleting = false; commit('replaced by a suggestion'); }
+      // 你自己写的话被建议换掉：留成草稿；如果框里本来就是上一条建议，直接换，不存
+      if (cur.length >= 4 && !fromSuggestion(cur)) {
+        send({ type: 'draft', text: cur, how: 'replaced by a suggestion', anchor: lastIncoming, context: pageContext(active) });
+        badgeFlash('Draft kept');
+      }
+      suggested.push(squash(msg.text)); if (suggested.length > 20) suggested.shift();
+      clearTimeout(st.idle);
+      st.replacing = true;                    // 换字的过程会触发 input 事件，别当成「删除」
       setText(active, msg.text);
-      st.peak = st.last = msg.text;
+      st.replacing = false;
+      st.peak = st.last = getText(active); st.deleting = false;
     }
     if (msg.type === 'locate' && msg.anchor) {
       const key = msg.anchor.slice(0, 20);
