@@ -2,6 +2,8 @@
 
 A Chrome extension for the moments in a chat when you can't tell how the other person feels, and aren't sure how your own words will land.
 
+**Live demo (no install):** https://xuzhengyang035-svg.github.io/read-the-air-demo/
+
 It reads the emotion and attitude behind the other person's message, suggests replies, tells you how your own message might come across, and keeps the words you typed and then deleted, so you can decide whether to keep them, burn them, or have them read back to you.
 
 ```
