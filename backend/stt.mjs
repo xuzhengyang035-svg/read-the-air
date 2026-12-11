@@ -8,9 +8,9 @@ let asr = null, loading = null;
 export function loadWhisper() {
   if (asr) return Promise.resolve(asr);
   if (!loading) {
-    console.log(`正在加载语音识别模型 ${WHISPER}（第一次需要下载）…`);
+    console.log(`Loading speech recognition model ${WHISPER} (downloads on first run)...`);
     loading = pipeline('automatic-speech-recognition', WHISPER, { dtype: 'q8' })
-      .then(p => { asr = p; console.log('语音识别模型已就绪'); return p; })
+      .then(p => { asr = p; console.log('Speech recognition model ready'); return p; })
       .catch(e => { loading = null; throw e; });
   }
   return loading;

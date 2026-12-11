@@ -1,4 +1,4 @@
-// Perfect Reply 后端：情绪推测 / 回复建议 / 草稿回看
+// Read the Air 后端：情绪推测 / 回复建议 / 草稿回看
 //
 // 引擎自动选择：
 //   claude  —— 有 Anthropic 凭据（ANTHROPIC_API_KEY 等）时使用，能结合上下文读出反问、"随便"、"没事"背后的情绪
@@ -97,7 +97,7 @@ const SCHEMAS = {
 };
 
 // 界面是英文：guess / also / tags / note / reflect 用英文输出；回复建议用 B 的语言（中文聊天就给中文回复）
-const SYSTEM = `You are the emotion-reading module of a chat extension called "Perfect Reply". User A is chatting with a friend, B.
+const SYSTEM = `You are the emotion-reading module of a chat extension called "Read the Air". User A is chatting with a friend, B.
 Your job is to help A understand the other person and themselves, not to speak for A. Judge from the full context: rhetorical questions, sarcasm, and calm-sounding words like "whatever" or "it's fine" (随便、没事) often hide a real feeling.
 You are only guessing, so leave room for doubt. Use the emotion enum exactly as given (the enum values are Chinese keys: 平静 calm, 开心 happy, 伤心 sad, 生气 angry, 焦虑 anxious, 惊讶 surprised, 厌恶 disgusted, 疑问 puzzled, 关心 caring).
 Write every explanation field in plain, warm, lower-key English. Never lecture.`;
@@ -136,9 +136,9 @@ async function run(task, payload, fallback) {
       return { engine: 'claude', ...(await askClaude(task, payload)) };
     } catch (e) {
       if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.APIConnectionError || e instanceof Anthropic.InternalServerError) {
-        console.warn('Claude 暂时不可用，本次用词典：', e.message);
+        console.warn('Claude is temporarily unavailable, using the lexicon for this request:', e.message);
       } else {
-        console.warn('Claude 不可用，之后改用词典：', e.message); // 例如没有凭据
+        console.warn('Claude is unavailable, falling back to the lexicon from now on:', e.message); // 例如没有凭据
         claude = null;
       }
     }
@@ -197,6 +197,6 @@ http.createServer(async (req, res) => {
     res.end(JSON.stringify({ error: e.message }));
   }
 }).listen(PORT, '127.0.0.1', () => {
-  if (STT) loadWhisper().catch(e => console.warn('语音识别模型加载失败：', e.message));
-  console.log(`Perfect Reply backend → http://localhost:${PORT}   engine: ${claude ? 'claude (' + MODEL + ')' : 'lexicon（没有找到 Anthropic 凭据）'}   stt: ${STT ? WHISPER : 'off'}`);
+  if (STT) loadWhisper().catch(e => console.warn('Failed to load the speech recognition model:', e.message));
+  console.log(`Read the Air backend → http://localhost:${PORT}   engine: ${claude ? 'claude (' + MODEL + ')' : 'lexicon (no Anthropic credentials found)'}   stt: ${STT ? WHISPER : 'off'}`);
 });

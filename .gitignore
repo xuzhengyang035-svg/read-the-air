@@ -1,12 +1,12 @@
-# 只上传插件相关的代码：extension（插件本体）和 backend（可选的后端）
+# Only the extension and its optional backend are published
 /*
 !/.gitignore
 !/README.md
 !/extension/
 !/backend/
-!/启动后端.bat
+!/start-backend.bat
 
 node_modules/
 
-# 句子向量模型 118MB，超过 GitHub 单文件上限；插件第一次用时会自动下载
+# Sentence embedding model (118 MB, over GitHub's file limit); the extension downloads it on first use
 extension/models/Xenova/
