@@ -84,9 +84,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.drafts || changes.burned)) loadDrafts();
 });
 chrome.tabs.onActivated.addListener(loadDrafts);
+// 右上角显示用的引擎：后端接了 Claude 就是 claude，否则用插件自带的本地模型（local）
 fetch('http://localhost:8765/health').then(r => r.json())
-  .then(h => { $('#engine').textContent = h.engine; })
-  .catch(() => { $('#engine').textContent = 'offline'; $('#engine').title = 'Backend not running: using the built-in lexicon'; });
+  .then(h => { $('#engine').textContent = h.engine === 'claude' ? 'claude' : 'local'; })
+  .catch(() => { $('#engine').textContent = 'local'; $('#engine').title = 'Using the emotion model built into the extension (runs on this computer)'; });
 
 applyTheme($('#page-read'), '平静');
 $('#theyOrb').innerHTML = orbHTML('平静');

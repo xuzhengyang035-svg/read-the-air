@@ -1,6 +1,6 @@
 // Read the Air 内容脚本：运行在任何网页上
-// - 跟踪你正在输入的框，在「删除结束」时保存一次草稿（不会每删几个字就存一次）
-// - 识别对方的消息：网页标记了 data-unsent-incoming 的元素 / 你选中的文字
+// - 跟踪聊天输入框，在「删除结束」时保存一次草稿（不会每删几个字就存一次；搜索框、表单、大文档不跟踪）
+// - 识别对方的消息：自动找聊天窗口里新出现的、不是你发的那条 / 网页标记了 data-unsent-incoming 的元素 / 你选中的文字
 // - 接收侧边栏的「替换为建议」「定位草稿」指令
 (() => {
   // 插件重新加载后，旧的内容脚本还留在网页里但已经失效：只有旧的还活着时才跳过
@@ -11,7 +11,8 @@
   window.addEventListener('pr-reset', () => { dead = true; chip.remove(); badge.remove(); if (strip) strip.remove(); }, { once: true });
 
   const IDLE_MS = 1500;          // 停止删除多久后算「删完了」
-  const MIN_REMOVED = 3;         // 至少删掉这么多字才算草稿（避免改错别字也被存）
+  // 至少删掉这么多才算草稿（改错别字、删一个词不算）：英文 8 个字符、中文 3 个字
+  const minRemoved = (t) => /[\u4e00-\u9fff]/.test(t) ? 3 : 8;
   const send = (msg) => { if (dead) return; try { chrome.runtime.sendMessage(msg).catch(() => {}); } catch { dead = true; } };
 
   // ---------- 可编辑元素 ----------
@@ -19,6 +20,14 @@
     el.tagName === 'TEXTAREA' ||
     (el.tagName === 'INPUT' && /^(text|search|)$/i.test(el.type)) ||
     el.isContentEditable);
+  // 只跟踪「聊天输入框」：多行输入框 / 可编辑区域，而且不能太大（排除 Google Docs、Notion 这类长文档），也不是搜索框
+  function isChatBox(el) {
+    if (!el || el.tagName === 'INPUT') return false;
+    const role = (el.getAttribute('role') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('placeholder') || '');
+    if (/search|搜索|combobox|url|地址/i.test(role)) return false;
+    const r = el.getBoundingClientRect();
+    return r.height < 320 && r.width > 120;
+  }
   const editableRoot = (el) => {
     while (el && el.parentElement && el.parentElement.isContentEditable) el = el.parentElement;
     return el;
@@ -50,7 +59,9 @@
   function commit(how) {
     const removed = st.peak.length - st.last.length;
     const keep = st.peak.trim();
-    if (keep.length >= 2 && (st.last.trim() === '' || removed >= Math.max(MIN_REMOVED, st.peak.length * 0.3))) {
+    // 存草稿的条件：删掉的部分够长，而且要么整句删光，要么删掉了将近一半
+    const cleared = st.last.trim() === '';
+    if (keep.length >= 4 && removed >= minRemoved(keep) && (cleared || removed >= st.peak.length * 0.4)) {
       send({ type: 'draft', text: keep, how: how || (removed >= st.peak.length / 2 ? 'deleted' : 'rewritten'), anchor: lastIncoming, context: pageContext(active) });
       badgeFlash('Draft kept');
     }
@@ -63,7 +74,7 @@
     const cur = getText(active);
     const sentLike = cur === '' && st.last.length > 0 && (st.sending || !['Backspace', 'Delete', 'cut'].includes(st.lastKey));
     if (sentLike) {                     // 网站在发送后清空了输入框：不是删除
-      send({ type: 'sent', text: st.last });
+      mine(st.last); send({ type: 'sent', text: st.last });
       st.peak = st.last = ''; st.deleting = false;
       return;
     }
@@ -83,8 +94,9 @@
 
   document.addEventListener('focusin', (e) => {
     const el = editableRoot(e.target);
-    if (isEditable(el) && el !== active) resetFor(el);
-    if (isEditable(el)) placeBadge();
+    if (!isEditable(el) || !isChatBox(el)) return;
+    if (el !== active) resetFor(el);
+    placeBadge();
   }, true);
   document.addEventListener('input', (e) => { if (active && active.contains(e.target)) onChange(); }, true);
   document.addEventListener('compositionstart', () => { st.composing = true; }, true);
@@ -100,7 +112,7 @@
   function checkCleared() {
     if (!active || st.composing || st.last === '') return;
     if (getText(active).trim() === '') {
-      send({ type: 'sent', text: st.last });
+      mine(st.last); send({ type: 'sent', text: st.last });
       st.peak = st.last = ''; st.deleting = false;
       clearTimeout(st.idle);
     }
@@ -127,16 +139,73 @@
     lastIncoming = text;
     send({ type: 'incoming', message: text, context: pageContext(ctxEl || active) });
   }
-  // 1) 适配协议：网页把对方消息标记为 data-unsent-incoming（demo 页使用；也可以为微信网页版等写适配器）
-  new MutationObserver((list) => {
-    for (const m of list) for (const n of m.addedNodes) {
-      if (n.nodeType !== 1) continue;
-      const hit = n.matches('[data-unsent-incoming]') ? n : n.querySelector('[data-unsent-incoming]');
-      if (hit) incoming(hit.innerText, hit);
+  // 你自己发过的话（用来区分聊天记录里哪条是你的）
+  const sentTexts = [];
+  const norm = (t) => (t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  function mine(t) { t = norm(t); if (t) { sentTexts.push(t); if (sentTexts.length > 30) sentTexts.shift(); } }
+  const isMine = (t) => { t = norm(t); return sentTexts.some(s => s === t || (t.length > 6 && (s.includes(t) || t.includes(s)))); };
+
+  // 1) 适配协议：网页把对方消息标记为 data-unsent-incoming（demo 页使用）
+  // 2) 常见网站：对方消息有固定的标记
+  const SITE = [
+    [/web\.whatsapp\.com/, '.message-in span.selectable-text'],
+    [/web\.telegram\.org/, '.bubble:not(.is-out) .message, .Message:not(.own) .text-content'],
+  ];
+  const siteSel = (SITE.find(([re]) => re.test(location.host)) || [])[1];
+  // 3) 其他聊天网站：聊天输入框上方新出现的一段话，不是你刚发的，而且不靠右（大多数聊天软件里自己的消息靠右）
+  const UI_TEXT = /^(\d{1,2}[:：]\d{2}(\s?[ap]m)?|seen|sent|delivered|read|typing…?|edited|已读|未读|已送达|正在输入…?|昨天|今天|yesterday|today|\d+\s?(m|h|min|分钟|小时)( ago|前)?)$/i;
+  function candidates(root) {
+    const out = [];
+    let all = [root, ...root.querySelectorAll('*')];
+    if (all.length > 300) all = all.slice(-300);                          // 一次加载很多（打开聊天记录）时只看最后面的部分
+    for (const el of all) {
+      if (el.closest('.unsent-chip, .unsent-badge, .pr-strip') || (active && (active.contains(el) || el.contains(active)))) continue;
+      if (el.isContentEditable || /^(SCRIPT|STYLE|BUTTON|INPUT|TEXTAREA|SVG|IMG|NAV|HEADER)$/i.test(el.tagName)) continue;
+      // 只要「最里面那层有字的元素」：它的字都直接属于它，或子元素只是行内样式
+      const kids = [...el.children].filter(c => (c.innerText || '').trim());
+      if (kids.some(c => getComputedStyle(c).display !== 'inline')) continue;
+      const t = (el.innerText || '').trim();
+      if (t.length >= 2 && t.length <= 500 && !UI_TEXT.test(t)) out.push(el);
     }
+    return out;
+  }
+  function looksIncoming(el) {
+    const box = active.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    if (r.top > box.top + 4) return false;                                // 在输入框上方（聊天记录区）
+    if (r.right < box.left - 40 || r.left > box.right + 40) return false;  // 和输入框在同一栏
+    const mid = (box.left + box.right) / 2;
+    if (r.left > mid && box.right - r.right < 120) return false;          // 靠右的气泡：大多是自己发的
+    return !isMine(el.innerText);
+  }
+  let pending = [], flushT = 0;
+  function flush() {
+    const list = pending.filter(el => document.contains(el)); pending = [];
+    if (!active || !document.contains(active)) return;
+    const hits = list.filter(looksIncoming);
+    if (!hits.length) return;
+    hits.sort((a, b) => a.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom);
+    const last = hits[hits.length - 1];                                    // 最下面那条 = 最新的
+    incoming(last.innerText, last);
+  }
+  new MutationObserver((list) => {
+    for (const m of list) {
+      for (const n of m.addedNodes) {
+        if (!n || n.nodeType !== 1) continue;
+        const hit = n.matches('[data-unsent-incoming]') ? n : n.querySelector('[data-unsent-incoming]');
+        if (hit) { incoming(hit.innerText, hit); continue; }
+        if (siteSel) {
+          const els = [...(n.matches(siteSel) ? [n] : []), ...n.querySelectorAll(siteSel)];
+          if (els.length) pending.push(els[els.length - 1]);
+          continue;
+        }
+        if (active) pending.push(...candidates(n));
+      }
+    }
+    if (pending.length) { clearTimeout(flushT); flushT = setTimeout(siteSel ? () => { const el = pending.pop(); pending = []; if (el && !isMine(el.innerText)) incoming(el.innerText, el); } : flush, 700); }
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  // 2) 任何网站：选中对方的话 → 点浮动按钮
+  // 4) 任何网站：选中对方的话 → 点浮动按钮
   const chip = document.createElement('button');
   chip.className = 'unsent-chip';
   chip.textContent = '◐ Read the emotion';
