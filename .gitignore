@@ -1,0 +1,9 @@
+# 只上传插件相关的代码：extension（插件本体）和 backend（可选的后端）
+/*
+!/.gitignore
+!/README.md
+!/extension/
+!/backend/
+!/启动后端.bat
+
+node_modules/

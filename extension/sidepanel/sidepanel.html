@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Read the Air</title>
+<link rel="icon" href="../icons/icon-32.png">
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<nav class="nav mono" id="nav">
+  <!-- logo：Read the Air 的脸气泡（用遮罩，颜色跟着主题走） -->
+  <span class="logo" role="img" aria-label="Read the Air"></span>
+  <button class="on" data-page="read">Read</button>
+  <button data-page="call">Call</button>
+  <button data-page="mind">Unsent <sup id="openCount"></sup></button>
+  <button data-page="sense">Sense</button>
+  <span class="engine" id="engine" title="analysis engine">offline</span>
+</nav>
+
+<!-- Read: top = them, middle = crossed-out words, bottom = you -->
+<section class="page on" id="page-read">
+  <div class="top">
+    <p class="who mono" id="theyLabel">THEY JUST SAID</p>
+    <p class="said" id="said">Select a message from the other person on any chat page and click “Read the emotion”.<br>On the demo chat page, their messages are picked up automatically.</p>
+    <div class="orb-slot" id="theyOrb"></div>
+    <div id="guessBox" hidden>
+      <p class="guess">My guess: they seem<b id="guess"></b><span id="also"></span></p>
+      <div class="tags" id="tags"></div>
+    </div>
+  </div>
+  <div class="line"><div class="drafts" id="lineDrafts"></div></div>
+  <div class="bottom">
+    <p class="who mono">YOU ARE WRITING</p>
+    <p class="typing"><span id="typing">Start typing in the chat box to see how your words might read.</span><span class="mono" id="toneWord"></span></p>
+    <p class="note" id="toneNote"></p>
+    <div id="suggestions"></div>
+  </div>
+</section>
+
+<!-- Call: voice / video calls, nothing typed -->
+<section class="page call" id="page-call">
+  <div class="cidle" id="callIdle">
+    <!-- 两条声线：上 = 对方，下 = 你；被划掉的那一段 = 说了又收回 -->
+    <svg class="lines" id="callLines" viewBox="-14 0 334 120" aria-hidden="true">
+      <circle class="who-them" cx="-7" cy="34" r="4"/><circle class="who-you" cx="-7" cy="86" r="4"/>
+      <path class="ln them" d="M0 34 C20 24 30 44 50 34 S80 22 100 34 S130 46 150 34 S180 20 200 34 S230 48 250 34 S290 24 320 34"/>
+      <path class="ln you" d="M0 86 C20 78 30 94 50 86 S80 76 100 86"/>
+      <path class="ln you held" d="M112 86 C132 76 142 96 162 86 S192 78 208 86"/>
+      <line class="strike" x1="108" y1="86" x2="212" y2="86"/>
+      <path class="ln you" d="M222 86 C242 80 252 92 272 86 S300 80 320 86"/>
+    </svg>
+    <div class="startWrap">
+      <button class="callBtn" id="callStart" aria-label="Start call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 4.5 9 7.2c.4.5.4 1.2 0 1.7l-1.2 1.4a11 11 0 0 0 5.9 5.9l1.4-1.2c.5-.4 1.2-.4 1.7 0l2.7 2.4c.5.5.5 1.2 0 1.7l-1.3 1.3c-.8.8-2 1-3 .6A17 17 0 0 1 4.4 9.2c-.4-1-.2-2.2.6-3l1.3-1.3c.1-.1.2-.3.3-.4Z"/></svg></button>
+      <span class="startLabel">Start</span>
+    </div>
+    <div class="chips">
+      <label class="chip" data-tip="Hear what they say"><input type="checkbox" id="optTab" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14V10M10 17V7M13 15V9M16 13v-2"/></svg><span>Voice</span></label>
+      <label class="chip" data-tip="A small note on the call page"><input type="checkbox" id="optStrip" checked><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="12" rx="2"/><path d="M7 14h10"/></svg><span>Strip</span></label>
+      <label class="chip" data-tip="Read my face with the camera"><input type="checkbox" id="optCam"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M9.5 11h.01M14.5 11h.01M9.5 14.5c1.4 1 3.6 1 5 0"/></svg><span>Face</span></label>
+      <button class="chip lang" id="optLang" data-tip="Language of the call">中文</button>
+    </div>
+    <p class="note" id="callErr"></p>
+    <p class="privacy" data-tip="Your own speech uses Chrome’s online speech service. Use headphones."><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/></svg>Their voice stays on this computer.</p>
+  </div>
+
+  <div class="clive" id="callLive" hidden>
+    <div class="ctop">
+      <div class="crow"><p class="who mono">THEY SAID</p><span class="mono timer" id="callTimer">00:00</span><button class="endBtn" id="callStop">End</button></div>
+      <p class="heard" id="heard"></p>
+      <div class="wave" id="wave"></div>
+      <p class="guess">My guess: they seem<b id="themWord">—</b><span id="themNote"></span></p>
+      <div class="tags" id="callTags"></div>
+      <p class="voiceNote mono" id="voiceNote"></p>
+    </div>
+    <div class="cbottom">
+      <p class="who mono">YOU SAID</p>
+      <p class="stream" id="stream"></p>
+      <p class="saidRead" id="saidRead"></p>
+      <p class="hint" id="callHint"></p>
+      <p class="note" id="callNote"></p>
+      <div class="couldSay" id="couldSay" hidden><p class="who mono">YOU COULD SAY</p><div id="couldSayList"></div></div>
+      <div class="faceRow"><div class="mini" id="faceOrb"></div><div id="faceText"></div>
+        <button class="markBtn" id="callMark" data-tip="Mark a moment you held back" aria-label="Mark this moment"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h5M15 12h5"/><path d="M12 7v10"/></svg></button></div>
+    </div>
+  </div>
+
+  <div class="cend" id="callEnd" hidden>
+    <p class="who mono" id="endMeta">CALL ENDED</p>
+    <h2 id="endTitle"></h2>
+    <p class="endSub" id="endSub"></p>
+    <div class="tl" id="endTl"></div>
+    <div id="endList"></div>
+    <p class="endFoot" id="endFoot">Kept in Unsent.</p>
+    <button class="link" id="callAgain">New call</button>
+  </div>
+</section>
+
+<!-- Unsent: drafts drift as loose letters and only take shape when you pause -->
+<section class="page mind" id="page-mind">
+  <p class="hint" id="mindHint">Rest the cursor on a word. Don’t hurry.</p>
+  <canvas id="mindCanvas"></canvas>
+  <div class="card" id="card">
+    <p class="meta mono" id="cardMeta"></p>
+    <p class="q" id="cardQ"></p>
+    <div class="acts"><button data-act="keep">Keep</button><button data-act="burn">Burn</button><button data-act="speak">Read it to me</button></div>
+  </div>
+  <div class="shelf mono"><span>kept</span><span><span id="burned">let go 0</span> · <button class="link" id="clearAll">clear</button></span></div>
+  <div class="tip" id="tip"></div>
+</section>
+
+<!-- Sense: camera + voice -->
+<section class="page sense" id="page-sense">
+  <div class="cam">
+    <video id="video" muted playsinline></video>
+    <canvas id="meshCanvas" width="560" height="420"></canvas>
+    <div class="liveOrb"><div class="orb"><div class="glow" id="liveGlow"></div><div id="liveFace"></div></div></div>
+    <span class="camTag mono" id="camTag">camera is off</span>
+    <button class="camBtn" id="camBtn">Turn camera on</button>
+  </div>
+  <p class="who mono">RIGHT NOW YOU LOOK</p>
+  <p class="now"><b id="nowWord">—</b><span id="nowAlso"></span></p>
+  <div class="vs">
+    <p class="who mono">YOU ARE WRITING</p>
+    <p class="typing2" id="typing2">Nothing typed yet</p>
+    <p class="gapline" id="gapline"></p>
+  </div>
+  <p class="who mono gapTop">LAST 60 SECONDS</p>
+  <canvas id="ribbon" width="600" height="112"></canvas>
+  <p class="ribNote mono" id="ribNote"></p>
+  <div class="voice">
+    <button class="link" id="micBtn">Voice input</button>
+    <span id="transcript"></span>
+    <button class="link" id="fillBtn" hidden>Put in chat box</button>
+  </div>
+  <p class="privacy">Video is analysed on this device only. Nothing is saved or uploaded.</p>
+</section>
+
+<script src="../vendor/matter.min.js"></script>
+<script type="module" src="sidepanel.js"></script>
+</body>
+</html>
